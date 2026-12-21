@@ -79,8 +79,39 @@ const state = {
   cachedOverallSummaries: { daily: null, weekly: null, monthly: null },
   cachedRegionEmailAnalysis: {},
   lastEmailPackage: null,
+  lastFetchedAt: null,
   leafletMap: null,
 };
+
+function formatWib(isoValue) {
+  if (!isoValue) return "-";
+  const d = new Date(isoValue);
+  if (Number.isNaN(d.getTime())) return "-";
+  const parts = new Intl.DateTimeFormat("id-ID", {
+    timeZone: "Asia/Jakarta",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(d);
+  const get = (t) => parts.find((p) => p.type === t)?.value || "";
+  return `${get("day")} ${get("month")} ${get("year")}, ${get("hour")}:${get("minute")} WIB`;
+}
+
+function getLatestSyncTimestamp() {
+  const candidates = [];
+  for (const s of state.syncRuns || []) {
+    if (s.finished_at) candidates.push(s.finished_at);
+    else if (s.started_at) candidates.push(s.started_at);
+  }
+  for (const d of state.docks || []) {
+    if (d.last_synced_at) candidates.push(d.last_synced_at);
+  }
+  if (!candidates.length) return state.lastFetchedAt;
+  return candidates.sort((a, b) => new Date(b).getTime() - new Date(a).getTime())[0];
+}
 
 function escapeHtml(val) {
   return String(val ?? "")
@@ -945,8 +976,8 @@ function renderAdmin() {
     ...state.auditLogs.map((a) => ({ time: a.created_at, type: `${a.table_name}:${a.action}`, status: "OK", desc: a.reason || a.record_id })),
   ];
   el.innerHTML = `<table class="data-table">
-    <thead><tr><th>Waktu</th><th>Sumber / Aksi</th><th>Status</th><th>Detail</th></tr></thead>
-    <tbody>${rows.slice(0, 25).map((r) => `<tr><td class="tabular-nums">${escapeHtml(String(r.time || "").slice(0, 19).replace("T", " "))}</td><td>${escapeHtml(r.type)}</td><td>${escapeHtml(r.status)}</td><td>${escapeHtml(r.desc || "-")}</td></tr>`).join("")}</tbody>
+    <thead><tr><th>Waktu (WIB)</th><th>Sumber / Aksi</th><th>Status</th><th>Detail</th></tr></thead>
+    <tbody>${rows.slice(0, 25).map((r) => `<tr><td class="tabular-nums">${escapeHtml(formatWib(r.time))}</td><td>${escapeHtml(r.type)}</td><td>${escapeHtml(r.status)}</td><td>${escapeHtml(r.desc || "-")}</td></tr>`).join("")}</tbody>
   </table>`;
 }
 
@@ -975,12 +1006,20 @@ function renderAll() {
 
   const dot = document.getElementById("mode-dot");
   const label = document.getElementById("mode-label");
+  const lastUpdEl = document.getElementById("last-updated-label");
   if (state.liveMode) {
     dot.className = "status-dot dot-ok";
     label.textContent = `Live Supabase (${state.profile?.role || "TIM_ANALIS"})`;
+    if (lastUpdEl) {
+      const ts = getLatestSyncTimestamp();
+      lastUpdEl.textContent = ts ? `Data ditarik terakhir: ${formatWib(ts)}` : "Data ditarik terakhir: belum ada sync";
+    }
   } else {
     dot.className = "status-dot dot-warn";
     label.textContent = "Mode Preview (Data Ilustratif)";
+    if (lastUpdEl) {
+      lastUpdEl.textContent = "Data ditarik terakhir: Preview Ilustratif";
+    }
   }
 
   document.getElementById("session-summary").textContent = state.session
@@ -1020,6 +1059,7 @@ async function refreshLiveIfAuthed() {
       state.syncRuns = live.syncRuns;
       if (live.regionHeads && live.regionHeads.length) state.regionHeads = live.regionHeads;
       state.aiReports = live.aiReports || [];
+      state.lastFetchedAt = new Date().toISOString();
       state.liveMode = true;
     }
   } catch {

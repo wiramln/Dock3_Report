@@ -289,6 +289,18 @@ h1 {
   color: var(--text-muted);
 }
 
+.header-status-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.last-updated-note {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
 .status-dot {
   width: 8px;
   height: 8px;
