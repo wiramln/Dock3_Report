@@ -98,9 +98,9 @@ Deno.serve(async (req) => {
     const projects: Array<Record<string, unknown>> = Array.isArray(projRes.data?.list) ? projRes.data.list : [];
     const nowIso = new Date().toISOString();
 
-    for (const p of projects) {
+    await Promise.all(projects.map(async (p) => {
       const uuid = String(p.uuid ?? "");
-      if (!uuid) continue;
+      if (!uuid) return;
       const projectName = String(p.name ?? uuid);
       const isDock3 = /^D3-/i.test(projectName);
 
@@ -123,7 +123,7 @@ Deno.serve(async (req) => {
 
       if (dockErr) {
         warnings.push(`Upsert dock ${uuid}: ${dockErr.message}`);
-        continue;
+        return;
       }
       processed++;
 
@@ -131,7 +131,7 @@ Deno.serve(async (req) => {
       const devRes = await fh2Request(baseUrl, "/openapi/v2.0/project/device", { token: fh2Token, projectUuid: uuid });
       if (!devRes.ok) {
         warnings.push(`Device list for ${p.name}: (${devRes.code}) ${devRes.message}`);
-        continue;
+        return;
       }
 
       const devList: Array<Record<string, unknown>> = Array.isArray(devRes.data?.list) ? devRes.data.list : [];
@@ -267,23 +267,24 @@ Deno.serve(async (req) => {
           projectUuid: uuid,
         });
         if (wlRes.ok && Array.isArray(wlRes.data?.list)) {
+          const routeRows: Array<Record<string, unknown>> = [];
           for (const wl of wlRes.data.list as Array<Record<string, unknown>>) {
             const wlId = String(wl.id ?? "");
             const wlName = String(wl.name ?? wlId);
             if (!wlId) continue;
             waylineMap.set(wlId, wlName);
-            const fungsi = classifyMissionCode(wlName, wlName);
-            await supabase.from("flight_routes").upsert(
-              {
-                dock_id: dockRow.id,
-                fh2_wayline_id: wlId,
-                route_code: wlName,
-                route_name: wlName,
-                fungsi,
-                updated_at: nowIso,
-              },
-              { onConflict: "fh2_wayline_id" },
-            );
+            routeRows.push({
+              dock_id: dockRow.id,
+              fh2_wayline_id: wlId,
+              route_code: wlName,
+              route_name: wlName,
+              fungsi: classifyMissionCode(wlName, wlName),
+              updated_at: nowIso,
+            });
+          }
+          if (routeRows.length > 0) {
+            const { error: wlErr } = await supabase.from("flight_routes").upsert(routeRows, { onConflict: "fh2_wayline_id" });
+            if (wlErr) warnings.push(`Upsert routes ${projectName}: ${wlErr.message}`);
           }
         }
       }
@@ -403,7 +404,7 @@ Deno.serve(async (req) => {
           }
         }
       }
-    }
+    }));
 
     await supabase.from("fh2_sync_runs").insert({
       source: "OPENAPI_SYNC",

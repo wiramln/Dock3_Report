@@ -125,7 +125,27 @@ export async function upsertRegionHead(region, { head_name, head_email, cc_email
 export async function triggerFh2Sync() {
   if (!supabase) throw new Error("Supabase belum siap.");
   const { data, error } = await supabase.functions.invoke("fh2-sync", { method: "POST" });
-  if (error) throw error;
+  if (error) {
+    let detail = error.message || "Unknown Edge Function error";
+    const ctx = error.context;
+    if (ctx && typeof ctx.text === "function") {
+      try {
+        const txt = await ctx.text();
+        if (txt) {
+          try {
+            const parsed = JSON.parse(txt);
+            detail = parsed?.error || parsed?.message || txt;
+          } catch {
+            detail = txt.slice(0, 240);
+          }
+        }
+        if (ctx.status) detail = `HTTP ${ctx.status}: ${detail}`;
+      } catch {
+        // Keep original message if body cannot be read.
+      }
+    }
+    throw new Error(detail);
+  }
   return data;
 }
 
