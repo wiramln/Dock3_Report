@@ -95,6 +95,7 @@ create trigger trg_audit_region_heads after insert or update or delete on public
   for each row execute function public.write_audit_log();
 
 -- Update v_daily_unit_compliance to expose activity_note and activity_reason.
+drop view if exists public.v_daily_unit_compliance;
 create or replace view public.v_daily_unit_compliance as
 with day_keys as (
   select dock_id, mission_date as report_date from public.flight_missions
@@ -237,6 +238,7 @@ select
 from combined c;
 
 -- Update v_maintenance_forecast with Device Maintenance notes, active days, and Dock/Drone/Relay status.
+drop view if exists public.v_maintenance_forecast;
 create or replace view public.v_maintenance_forecast as
 select
   d.id as dock_id,
