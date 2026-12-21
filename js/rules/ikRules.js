@@ -1,0 +1,217 @@
+// Single source of truth for Dock3_Report business rules (IK 001/plantech/IK/V/2026 Rev 03
+// plus KPN operational update: on FDR NORMAL, min. 3 flights/day may use SC and/or Ad-Hoc).
+
+export const MIN_FLIGHTS_PER_DAY = 3;
+export const MIN_TAKEOFF_BATTERY_PCT = 94;
+export const MAX_WIND_MS = 10;
+export const RTH_BATTERY_PCT = 20;
+export const OPERATIONAL_RADIUS_KM = 11;
+
+export const MAINTENANCE_LIMITS = {
+  batteryCycles: 400,
+  basicHours: 500,
+  advancedCycles: 1000,
+};
+
+export const FDR_TARGETS = {
+  NORMAL: { label: "Normal", fp: 0, total: 3, allowAdhocForMin: true },
+  SIAGA_3: { label: "Siaga 3 (Waspada)", fp: 3, total: 3, allowAdhocForMin: false },
+  SIAGA_2: { label: "Siaga 2 (Siaga)", fp: 5, total: 5, allowAdhocForMin: false },
+  SIAGA_1: { label: "Siaga 1 (Awas)", fp: 12, total: 12, allowAdhocForMin: false },
+};
+
+export const REASON_CATEGORIES = [
+  "Cuaca",
+  "Dock/drone rusak atau offline",
+  "Starlink putus",
+  "Maintenance",
+  "Ruang udara tidak aman",
+  "Instruksi EM/GEM",
+  "Lainnya",
+];
+
+export const FUNGSI_LABELS = {
+  FIRE_PATROL: "Fire Patrol",
+  SECURITY_PATROL: "Security Patrol",
+  AD_HOC: "Ad-Hoc",
+};
+
+export const DJI_ERROR_CODES = {
+  "219014": { category: "Task Library", meaning: "Device tidak terdaftar pada project yang memanggil tugas.", action: "Periksa pemetaan X-Project-Uuid dan serial number Dock di FlightHub 2." },
+  "219018": { category: "Task Library", meaning: "Dock tidak merespons tugas dalam batas waktu 1 jam.", action: "Periksa daya AC, Starlink, dan tarik log Dock untuk eskalasi." },
+  "219032": { category: "Task Library", meaning: "Gagal membaca properti pesawat (link Dock dan pesawat terputus).", action: "Pastikan pesawat berada di landing pad, baterai terpasang, lalu restart Dock." },
+  "219102": { category: "Task Library", meaning: "Dock offline saat jadwal misi akan dijalankan.", action: "Periksa catu daya, stabilizer/UPS, dan konektivitas Starlink." },
+  "219105": { category: "Task Library", meaning: "Timeout pengiriman perintah kontrol (10 detik).", action: "Cek latensi jaringan dan pantau jika berulang untuk tiket ke DJI Support." },
+  "RTH-2": { category: "Exit RTH", meaning: "Behavior tree initialization failed.", action: "Catat sebagai near-miss dan periksa log misi di FlightHub 2." },
+  "RTH-3": { category: "Exit RTH", meaning: "Surrounded by obstacles.", action: "Tinjau koridor rute dan ketinggian RTH 120 m AGL." },
+  "RTH-4": { category: "Exit RTH", meaning: "Flight restriction triggered.", action: "Verifikasi batas geofence bersama GIS HO." },
+  "RTH-5": { category: "Exit RTH", meaning: "Obstacle too close.", action: "Bersihkan area radius 15 m di sekitar Dock atau perbarui peta rintangan." },
+  "RTH-6": { category: "Exit RTH", meaning: "No GPS signal.", action: "Periksa kualitas RTK/GNSS dan catat untuk evaluasi 2-bulanan." },
+  "RTH-7": { category: "Exit RTH", meaning: "GPS dan VIO position output flags bernilai false.", action: "Lakukan kalibrasi/inspeksi sensor optik dan GNSS sebelum terbang ulang." },
+  "RTH-8": { category: "Exit RTH", meaning: "GPS dan VIO fused position error terlalu besar.", action: "Tahan misi hingga deviasi posisi kembali normal dan lapor GIS HO." },
+};
+
+/**
+ * Classifies mission type from route/mission code:
+ * SC = SECURITY_PATROL, FP = FIRE_PATROL, anything else = AD_HOC.
+ */
+export function classifyMissionCode(routeCode = "", missionId = "") {
+  const rxSc = /(^|[^A-Z0-9])SC([0-9_-]|$)/;
+  const rxFp = /(^|[^A-Z0-9])FP([0-9_-]|$)/;
+  const r = String(routeCode || "").toUpperCase();
+  const m = String(missionId || "").toUpperCase();
+  if (rxSc.test(r) || rxSc.test(m)) return "SECURITY_PATROL";
+  if (rxFp.test(r) || rxFp.test(m)) return "FIRE_PATROL";
+  return "AD_HOC";
+}
+
+export function getFdrTarget(fdrLevel = "NORMAL") {
+  return FDR_TARGETS[fdrLevel] || FDR_TARGETS.NORMAL;
+}
+
+/**
+ * Evaluates daily compliance per unit across both dimensions:
+ * 1) IK Rev 03 status label
+ * 2) Weighted evaluation score 0-100%
+ */
+export function evaluateDailyCompliance({
+  fdrLevel = "NORMAL",
+  missions = [],
+  reasonStatus = "NONE",
+  checklistDailyDone = false,
+  checklistDailyLate = false,
+  checklistWeeklyDone = true,
+  checklistWeeklyLate = false,
+  dockStatus = "ONLINE",
+}) {
+  const target = getFdrTarget(fdrLevel);
+  const active = missions.filter((m) => m.status !== "Suspend");
+  const flown = active.filter((m) => m.status === "Selesai" || m.status === "RTH");
+
+  const fpFlown = flown.filter((m) => m.fungsi === "FIRE_PATROL").length;
+  const scFlown = flown.filter((m) => m.fungsi === "SECURITY_PATROL").length;
+  const adhocFlown = flown.filter((m) => m.fungsi === "AD_HOC").length;
+  const doneCount = active.filter((m) => m.status === "Selesai").length;
+  const rthCount = active.filter((m) => m.status === "RTH").length;
+  const holdCount = active.filter((m) => m.status === "Hold").length;
+  const cancelCount = active.filter((m) => m.status === "Cancel").length;
+
+  const batteryViolations = active.filter(
+    (m) => typeof m.takeoff_battery_pct === "number" && m.takeoff_battery_pct < MIN_TAKEOFF_BATTERY_PCT,
+  ).length;
+
+  // Normal FDR allows SC and/or Ad-Hoc (or FP) to meet min 3 flights/day.
+  // Siaga 3/2/1 requires FP quota to be fulfilled by FP missions only.
+  const effectiveFlown = target.allowAdhocForMin ? fpFlown + scFlown + adhocFlown : fpFlown;
+  const deficitCount = Math.max(0, target.total - effectiveFlown);
+
+  let ikStatus = "Kurang - proses alasan";
+  if (batteryViolations > 0 || reasonStatus === "DITOLAK" || reasonStatus === "TERLAMBAT") {
+    ikStatus = "Pelanggaran";
+  } else if (effectiveFlown >= target.total) {
+    ikStatus = "Patuh";
+  } else if (reasonStatus === "DITERIMA") {
+    ikStatus = "Kurang - alasan sah";
+  }
+
+  const fdrScore = Math.min(1, effectiveFlown / Math.max(1, target.total)) * 35;
+  const completionScore = active.length > 0 ? (doneCount / active.length) * 25 : 0;
+  const batteryScore = batteryViolations === 0 ? 20 : Math.max(0, 20 - batteryViolations * 10);
+
+  let checklistScore = 20;
+  if (dockStatus !== "MAINTENANCE") {
+    const dailyPart = checklistDailyDone ? (checklistDailyLate ? 6 : 12) : 0;
+    const weeklyPart = checklistWeeklyDone ? (checklistWeeklyLate ? 4 : 8) : 0;
+    checklistScore = dailyPart + weeklyPart;
+  }
+
+  const scorePct = Math.round((fdrScore + completionScore + batteryScore + checklistScore) * 10) / 10;
+
+  return {
+    fdrLevel,
+    targetFp: target.fp,
+    targetTotal: target.total,
+    totalActive: active.length,
+    fpFlown,
+    scFlown,
+    adhocFlown,
+    doneCount,
+    rthCount,
+    holdCount,
+    cancelCount,
+    effectiveFlown,
+    deficitCount,
+    batteryViolations,
+    ikStatus,
+    scorePct,
+    breakdown: {
+      fdr: Math.round(fdrScore * 10) / 10,
+      completion: Math.round(completionScore * 10) / 10,
+      battery: Math.round(batteryScore * 10) / 10,
+      checklist: Math.round(checklistScore * 10) / 10,
+    },
+  };
+}
+
+/**
+ * Deterministic rule-based AI fallback returning Indonesian analysis
+ * describing what happened and what needs to be done.
+ */
+export function buildRuleBasedAnalysis(metrics) {
+  const deficit = Math.max(0, metrics.targetMinFlights - metrics.effectiveFlown);
+  const compPct = metrics.totalActive > 0 ? Math.round((metrics.doneCount / metrics.totalActive) * 100) : 0;
+  const findings = [];
+  const actions = [];
+
+  const whatHappened =
+    `${metrics.unitLabel} pada periode ${metrics.periodStart} s.d. ${metrics.periodEnd} (${metrics.horizon}) mencatat ${metrics.effectiveFlown} penerbangan yang memenuhi target ` +
+    `(FP: ${metrics.fpFlown}, SC: ${metrics.scFlown}, Ad-Hoc: ${metrics.adhocFlown}) terhadap batas minimum ${metrics.targetMinFlights} penerbangan. ` +
+    `Tingkat penyelesaian misi berada di angka ${compPct}% (${metrics.doneCount} selesai, ${metrics.rthCount} RTH, ${metrics.holdCount} Hold, ${metrics.cancelCount} Cancel), ` +
+    `dengan ${metrics.aiTotal} deteksi AI (${metrics.aiHotspot} titik panas >90 C, ${metrics.aiSecurity} objek keamanan) dan ${metrics.confirmedTotal} kasus terkonfirmasi.`;
+
+  if (deficit > 0) {
+    findings.push(`Terdapat kekurangan ${deficit} penerbangan terhadap batas minimum ${metrics.targetMinFlights} penerbangan.`);
+    actions.push("Catat alasan kekurangan pada Input Harian Tim (Cuaca, Dock offline, Starlink, Maintenance, atau lainnya) dan sesuaikan jadwal hari berikutnya.");
+  }
+  if (metrics.batteryViolations > 0) {
+    findings.push(`Terdeteksi ${metrics.batteryViolations} pelanggaran baterai take-off di bawah 94% (IK Rev 03).`);
+    actions.push("Tahan peluncuran misi hingga pengisian mencapai >= 94% dan perpanjang jeda pengisian baterai antar slot.");
+  }
+  if (typeof metrics.maxWindMs === "number" && metrics.maxWindMs > MAX_WIND_MS) {
+    findings.push(`Kecepatan angin puncak mencapai ${metrics.maxWindMs} m/s, melewati batas keselamatan ${MAX_WIND_MS} m/s.`);
+    actions.push("Evaluasi ulang jam terbang harian pada jendela angin tinggi dan verifikasi catatan RTH otomatis.");
+  }
+  if (typeof metrics.maxBatteryCycles === "number" && metrics.maxBatteryCycles >= 340) {
+    findings.push(`Siklus baterai tertinggi mencapai ${metrics.maxBatteryCycles}/${MAINTENANCE_LIMITS.batteryCycles} cycle.`);
+    actions.push("Ajukan pengadaan baterai pengganti sebelum menyentuh batas 400 cycle.");
+  }
+  if (typeof metrics.maxFlightHours === "number" && metrics.maxFlightHours >= 420) {
+    findings.push(`Jam terbang kumulatif mencapai ${metrics.maxFlightHours}/${MAINTENANCE_LIMITS.basicHours} jam menuju servis Basic 6 bulan.`);
+    actions.push("Koordinasikan jadwal lockout bersama GIS HO dan Maintenance Engineer untuk servis Basic.");
+  }
+  if (!findings.length) {
+    findings.push("Seluruh indikator kepatuhan, baterai, dan keselamatan berada dalam batas normal IK Rev 03.");
+    actions.push("Pertahankan konsistensi jadwal patroli harian dan lanjutkan pemantauan konektivitas Starlink serta siklus baterai.");
+  }
+
+  const complianceNote =
+    deficit === 0 && metrics.batteryViolations === 0
+      ? `Patuh: batas minimum ${metrics.targetMinFlights} penerbangan terpenuhi tanpa pelanggaran baterai (skor evaluasi: ${metrics.avgScorePct ?? "-"}%).`
+      : `Perlu perhatian: kekurangan ${deficit} misi dan ${metrics.batteryViolations} pelanggaran baterai (skor evaluasi: ${metrics.avgScorePct ?? "-"}%).`;
+
+  return {
+    engine: "RULE_BASED_FALLBACK",
+    what_happened: whatHappened,
+    key_findings_json: findings,
+    action_items_json: actions,
+    compliance_note: complianceNote,
+  };
+}
+
+export function getHorizonDays(horizon) {
+  if (horizon === "daily") return 1;
+  if (horizon === "weekly") return 7;
+  if (horizon === "monthly") return 30;
+  if (horizon === "bimonthly") return 60;
+  return 365;
+}

@@ -1,0 +1,13 @@
+{
+  "name": "dock3-mqtt-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Lightweight MQTT telemetry relay from DJI FlightHub 2 Public Cloud broker to Supabase mqtt-ingest Edge Function",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "mqtt": "^5.10.3"
+  }
+}

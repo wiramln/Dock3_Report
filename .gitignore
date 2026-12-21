@@ -1,0 +1,15 @@
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+config.local.js
+
+# Supabase CLI local files
+supabase/.temp/
+supabase/.branches/
+
+# Dependencies & OS
+node_modules/
+.DS_Store
+Thumbs.db
+*.log

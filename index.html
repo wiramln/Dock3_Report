@@ -1,0 +1,612 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Dock3_Report: Sistem analisis kepatuhan, maintenance, telemetri, dan pelaporan resmi DJI Dock 3 KPN Plantation." />
+    <title>Dock3_Report | Analyst Hub DJI Dock 3</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+    <link rel="stylesheet" href="./css/styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <!-- Mobile Top Bar -->
+      <header class="mobile-topbar no-print">
+        <div class="brand-row">
+          <span class="brand-mark">D3</span>
+          <div>
+            <div class="brand-title">Dock3_Report</div>
+            <div class="brand-sub">Analyst Hub</div>
+          </div>
+        </div>
+        <button id="btn-mobile-menu" type="button" class="btn btn-sm" aria-expanded="false" aria-controls="sidebar">Menu</button>
+      </header>
+
+      <!-- Sidebar Navigation -->
+      <aside id="sidebar" class="sidebar no-print" aria-label="Navigasi utama">
+        <div class="sidebar-head">
+          <div class="brand-row">
+            <span class="brand-mark">D3</span>
+            <div class="brand-text">
+              <div class="brand-title">Dock3_Report</div>
+              <div class="brand-sub">GIS HO Analyst Hub</div>
+            </div>
+          </div>
+          <button id="btn-collapse" type="button" class="collapse-btn" aria-label="Ciutkan sidebar" title="Ciutkan sidebar">&laquo;</button>
+        </div>
+
+        <nav class="sidebar-nav">
+          <div class="sidebar-group">
+            <div class="sidebar-group-title">Operasional &amp; Analisis</div>
+            <button type="button" class="nav-btn" data-view="overview" aria-current="page">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+              <span class="nav-label">Ringkasan &amp; Evaluasi</span>
+            </button>
+            <button type="button" class="nav-btn" data-view="inputs">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+              <span class="nav-label">Input Harian Tim</span>
+            </button>
+            <button type="button" class="nav-btn" data-view="compliance">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+              <span class="nav-label">Kepatuhan Unit</span>
+            </button>
+            <button type="button" class="nav-btn" data-view="maintenance">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+              <span class="nav-label">Maintenance &amp; HMS</span>
+            </button>
+          </div>
+
+          <div class="sidebar-group">
+            <div class="sidebar-group-title">Laporan &amp; Tata Kelola</div>
+            <button type="button" class="nav-btn" data-view="reports">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h6"/></svg>
+              <span class="nav-label">Report Studio</span>
+            </button>
+            <button type="button" class="nav-btn" data-view="admin">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+              <span class="nav-label">Master Dock &amp; Sync</span>
+            </button>
+          </div>
+        </nav>
+
+        <div class="sidebar-footer">
+          <div id="session-summary">Mode: Belum login</div>
+          <button id="btn-auth-toggle" type="button" class="btn btn-sm">Masuk Akun Tim</button>
+        </div>
+      </aside>
+
+      <!-- Main Workspace -->
+      <main class="main-area">
+        <header class="page-header no-print">
+          <div class="page-header-top">
+            <div>
+              <h1 id="page-title">Ringkasan &amp; Evaluasi</h1>
+              <p id="page-sub" class="page-sub">Analisis operasional, kepatuhan min. 3 penerbangan/hari, dan status DJI Dock 3.</p>
+            </div>
+            <div class="mode-indicator">
+              <span id="mode-dot" class="status-dot dot-warn" aria-hidden="true"></span>
+              <span id="mode-label">Mode Preview (Data Ilustratif)</span>
+            </div>
+          </div>
+
+          <div class="controls-bar">
+            <div class="horizon-group" role="group" aria-label="Pilih horizon laporan">
+              <button type="button" class="chip-btn" data-horizon="daily" aria-pressed="true">Harian</button>
+              <button type="button" class="chip-btn" data-horizon="weekly" aria-pressed="false">Mingguan</button>
+              <button type="button" class="chip-btn" data-horizon="monthly" aria-pressed="false">Bulanan</button>
+              <button type="button" class="chip-btn" data-horizon="bimonthly" aria-pressed="false">2-Bulanan (GEM)</button>
+              <button type="button" class="chip-btn" data-horizon="yearly" aria-pressed="false">Tahunan</button>
+            </div>
+
+            <div class="filter-selects">
+              <label class="field-inline">
+                <span>Tanggal</span>
+                <input id="filter-date" type="date" class="input" value="2026-12-16" />
+              </label>
+              <label class="field-inline">
+                <span>Region</span>
+                <select id="filter-region" class="select">
+                  <option value="ALL">Semua Region</option>
+                  <option value="Riau">Riau</option>
+                  <option value="Kalimantan Barat">Kalimantan Barat</option>
+                </select>
+              </label>
+              <label class="field-inline">
+                <span>Dock</span>
+                <select id="filter-dock" class="select">
+                  <option value="ALL">Semua Dock</option>
+                </select>
+              </label>
+            </div>
+          </div>
+        </header>
+
+        <!-- VIEW 1: OVERVIEW -->
+        <section id="view-overview" class="section-stack">
+          <div class="panel">
+            <div id="kpi-strip" class="kpi-strip"></div>
+          </div>
+
+          <div id="overview-ai-box" class="ai-box"></div>
+
+          <div class="grid-asymmetric">
+            <article class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2>Realisasi Penerbangan &amp; Batas Min. 3/Hari</h2>
+                  <p id="chart-sub" class="panel-note">Kode SC = Security Patrol, FP = Fire Patrol, selain itu Ad-Hoc.</p>
+                </div>
+                <div class="chart-legend">
+                  <span class="legend-item"><span class="swatch" style="background:#111827"></span>SC (Security)</span>
+                  <span class="legend-item"><span class="swatch" style="background:#B91C1C"></span>FP (Fire)</span>
+                  <span class="legend-item"><span class="swatch" style="background:#0F766E"></span>Ad-Hoc</span>
+                  <span class="legend-item"><span class="swatch" style="background:#D1D5DB"></span>RTH/Batal</span>
+                  <span class="legend-item"><span class="swatch-line"></span>Batas min. 3/hari</span>
+                </div>
+              </div>
+              <div id="overview-chart" class="chart-wrap"></div>
+            </article>
+
+            <article class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2>Radar Tindak Lanjut</h2>
+                  <p class="panel-note">Unit &amp; temuan yang butuh evaluasi</p>
+                </div>
+              </div>
+              <ul id="radar-list" class="divider-list"></ul>
+            </article>
+          </div>
+        </section>
+
+        <!-- VIEW 2: DAILY TEAM INPUTS -->
+        <section id="view-inputs" class="section-stack hidden">
+          <div class="grid-2">
+            <article class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2>Input Harian Tim (Non-FlightHub 2)</h2>
+                  <p class="panel-note">Diisi harian oleh tim: FDR, Confirmed Cases, checklist, alasan, &amp; remarks.</p>
+                </div>
+              </div>
+              <form id="form-daily-input" class="form-grid">
+                <div class="form-field">
+                  <label for="inp-dock">Unit Dock</label>
+                  <select id="inp-dock" class="select" required></select>
+                </div>
+                <div class="form-field">
+                  <label for="inp-date">Tanggal</label>
+                  <input id="inp-date" type="date" class="input" required />
+                </div>
+                <div class="form-field">
+                  <label for="inp-fdr">Level FDR</label>
+                  <select id="inp-fdr" class="select">
+                    <option value="NORMAL">Normal (min. 3: SC / Ad-Hoc)</option>
+                    <option value="SIAGA_3">Siaga 3 (wajib 3 FP)</option>
+                    <option value="SIAGA_2">Siaga 2 (wajib 5 FP)</option>
+                    <option value="SIAGA_1">Siaga 1 (wajib 12 FP)</option>
+                  </select>
+                </div>
+                <div class="form-field">
+                  <label for="inp-conf-fire">Confirmed Api (&gt;90 C)</label>
+                  <input id="inp-conf-fire" type="number" min="0" value="0" class="input tabular-nums" />
+                </div>
+                <div class="form-field">
+                  <label for="inp-conf-vehicle">Confirmed Kendaraan</label>
+                  <input id="inp-conf-vehicle" type="number" min="0" value="0" class="input tabular-nums" />
+                </div>
+                <div class="form-field">
+                  <label for="inp-conf-boat">Confirmed Perahu</label>
+                  <input id="inp-conf-boat" type="number" min="0" value="0" class="input tabular-nums" />
+                </div>
+                <div class="form-field">
+                  <label for="inp-conf-human">Confirmed Manusia</label>
+                  <input id="inp-conf-human" type="number" min="0" value="0" class="input tabular-nums" />
+                </div>
+                <div class="form-field">
+                  <label for="inp-reason-cat">Kategori Alasan Kurang</label>
+                  <select id="inp-reason-cat" class="select"></select>
+                </div>
+                <div class="form-field">
+                  <label for="inp-reason-status">Status Alasan</label>
+                  <select id="inp-reason-status" class="select">
+                    <option value="NONE">Tidak Ada Kekurangan</option>
+                    <option value="PENDING">Pending Penilaian</option>
+                    <option value="DITERIMA">Diterima (Sah)</option>
+                    <option value="DITOLAK">Ditolak (Pelanggaran)</option>
+                    <option value="TERLAMBAT">Terlambat &gt; H+1 10:00</option>
+                  </select>
+                </div>
+                <div class="form-field">
+                  <label for="inp-dock-override">Status Unit Hari Ini</label>
+                  <select id="inp-dock-override" class="select">
+                    <option value="">Ikuti status master</option>
+                    <option value="ONLINE">Online</option>
+                    <option value="OFFLINE">Offline</option>
+                    <option value="MAINTENANCE">Maintenance</option>
+                    <option value="LOCKOUT">Lockout</option>
+                  </select>
+                </div>
+                <div class="form-field checkbox-line">
+                  <input id="inp-ck-daily" type="checkbox" checked />
+                  <label for="inp-ck-daily">Checklist Harian Selesai</label>
+                </div>
+                <div class="form-field checkbox-line">
+                  <input id="inp-ck-weekly" type="checkbox" checked />
+                  <label for="inp-ck-weekly">Checklist Mingguan Selesai</label>
+                </div>
+                <div class="form-field span-full">
+                  <label for="inp-remarks">Remarks / Keterangan Operasional</label>
+                  <textarea id="inp-remarks" class="textarea" placeholder="Contoh: 8 misi batal akibat hujan lebat; stabilizer/UPS sedang diganti."></textarea>
+                </div>
+                <div class="span-full">
+                  <button type="submit" class="btn btn-primary">Simpan Input Harian</button>
+                  <p id="daily-input-feedback" class="feedback-line hidden"></p>
+                </div>
+              </form>
+            </article>
+
+            <article class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2>Tambah Log Misi Manual (Pelengkap)</h2>
+                  <p class="panel-note">Kode <code>SC</code> otomatis Security Patrol, <code>FP</code> otomatis Fire Patrol, lainnya Ad-Hoc.</p>
+                </div>
+              </div>
+              <form id="form-add-mission" class="form-grid">
+                <div class="form-field">
+                  <label for="msn-dock">Unit Dock</label>
+                  <select id="msn-dock" class="select" required></select>
+                </div>
+                <div class="form-field">
+                  <label for="msn-date">Tanggal</label>
+                  <input id="msn-date" type="date" class="input" required />
+                </div>
+                <div class="form-field">
+                  <label for="msn-route">Kode Rute</label>
+                  <input id="msn-route" type="text" class="input" placeholder="SC-01 / FP-14 / ADH-01" required />
+                </div>
+                <div class="form-field">
+                  <label for="msn-id">Mission ID</label>
+                  <input id="msn-id" type="text" class="input" placeholder="SUN_1_0009_261216" required />
+                </div>
+                <div class="form-field">
+                  <label for="msn-status">Status</label>
+                  <select id="msn-status" class="select">
+                    <option value="Selesai">Selesai</option>
+                    <option value="RTH">RTH</option>
+                    <option value="Hold">Hold</option>
+                    <option value="Suspend">Suspend</option>
+                    <option value="Cancel">Cancel</option>
+                  </select>
+                </div>
+                <div class="form-field">
+                  <label for="msn-batt-to">Baterai Take-off (%)</label>
+                  <input id="msn-batt-to" type="number" min="0" max="100" value="98" class="input tabular-nums" />
+                </div>
+                <div class="form-field">
+                  <label for="msn-batt-ld">Baterai Landing (%)</label>
+                  <input id="msn-batt-ld" type="number" min="0" max="100" value="46" class="input tabular-nums" />
+                </div>
+                <div class="form-field">
+                  <label for="msn-wind">Angin Maks. (m/s)</label>
+                  <input id="msn-wind" type="number" step="0.1" min="0" value="5.2" class="input tabular-nums" />
+                </div>
+                <div class="form-field">
+                  <label for="msn-detected-label">Hasil Klasifikasi Otomatis</label>
+                  <input id="msn-detected-label" type="text" class="input" readonly value="Ad-Hoc" />
+                </div>
+                <div class="form-field span-full">
+                  <label for="msn-remarks">Keterangan</label>
+                  <input id="msn-remarks" type="text" class="input" placeholder="Catatan cuaca, hasil patroli, atau kendala" />
+                </div>
+                <div class="span-full">
+                  <button type="submit" class="btn btn-primary">Tambah Misi</button>
+                  <p id="mission-feedback" class="feedback-line hidden"></p>
+                </div>
+              </form>
+            </article>
+          </div>
+        </section>
+
+        <!-- VIEW 3: COMPLIANCE MATRIX -->
+        <section id="view-compliance" class="section-stack hidden">
+          <article class="panel">
+            <div class="panel-head">
+              <div>
+                <h2 id="compliance-title">Evaluasi Kepatuhan Unit DJI Dock 3</h2>
+                <p class="panel-note">Dua dimensi: Status Baku IK Rev 03 dan Skor Evaluasi 0-100% (FDR 35%, Selesai 25%, Baterai &ge;94% 20%, Checklist/Maint. 20%).</p>
+              </div>
+              <button id="btn-export-compliance" type="button" class="btn btn-sm">Unduh CSV Kepatuhan</button>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Unit / Site</th>
+                    <th>FDR</th>
+                    <th class="num">Target Min.</th>
+                    <th class="num">FP</th>
+                    <th class="num">SC</th>
+                    <th class="num">Ad-Hoc</th>
+                    <th class="num">Dianggap Target</th>
+                    <th class="num">Baterai &lt;94%</th>
+                    <th>Status IK Rev 03</th>
+                    <th class="num">Skor Total</th>
+                    <th>Rincian Bobot</th>
+                  </tr>
+                </thead>
+                <tbody id="compliance-tbody"></tbody>
+              </table>
+            </div>
+          </article>
+        </section>
+
+        <!-- VIEW 4: MAINTENANCE, STATUS, HMS & TELEMETRY -->
+        <section id="view-maintenance" class="section-stack hidden">
+          <div class="grid-2">
+            <article class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2>Proyeksi Maintenance Armada</h2>
+                  <p class="panel-note">Batas IK Rev 03: Baterai 400 cycle, Basic 500 jam (6 bln), Advanced 1.000 siklus (12 bln).</p>
+                </div>
+              </div>
+              <div id="maintenance-forecast-list"></div>
+            </article>
+
+            <article class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2>Profil Telemetri S3 &amp; MQTT</h2>
+                  <p class="panel-note">Contoh kurva baterai &amp; angin terhadap batas 94% dan 10 m/s.</p>
+                </div>
+              </div>
+              <div id="telemetry-chart" class="chart-wrap"></div>
+            </article>
+          </div>
+
+          <div class="grid-2">
+            <article class="panel">
+              <div class="panel-head">
+                <h2>Catat Status / Maintenance Dock 3</h2>
+              </div>
+              <form id="form-maintenance" class="form-grid">
+                <div class="form-field">
+                  <label for="mnt-dock">Unit Dock</label>
+                  <select id="mnt-dock" class="select" required></select>
+                </div>
+                <div class="form-field">
+                  <label for="mnt-tier">Tingkat</label>
+                  <select id="mnt-tier" class="select">
+                    <option value="DAILY">Harian</option>
+                    <option value="WEEKLY">Mingguan</option>
+                    <option value="BASIC_6M">Basic (6 bln / 500 jam)</option>
+                    <option value="ADVANCED_12M">Advanced (12 bln / 1.000 siklus)</option>
+                    <option value="BATTERY_400">Penggantian Baterai (400 cycle)</option>
+                    <option value="REPAIR">Perbaikan Hardware</option>
+                    <option value="POWER_NETWORK">Daya / UPS / Starlink</option>
+                  </select>
+                </div>
+                <div class="form-field">
+                  <label for="mnt-date">Tanggal</label>
+                  <input id="mnt-date" type="date" class="input" required />
+                </div>
+                <div class="form-field">
+                  <label for="mnt-status">Status</label>
+                  <select id="mnt-status" class="select">
+                    <option value="SELESAI">Selesai</option>
+                    <option value="BERJALAN">Berjalan</option>
+                    <option value="DIJADWALKAN">Dijadwalkan</option>
+                    <option value="TUNDA">Ditunda</option>
+                  </select>
+                </div>
+                <div class="form-field">
+                  <label for="mnt-downtime">Downtime (jam)</label>
+                  <input id="mnt-downtime" type="number" min="0" step="0.5" value="0" class="input tabular-nums" />
+                </div>
+                <div class="form-field">
+                  <label for="mnt-tech">Pelaksana</label>
+                  <input id="mnt-tech" type="text" class="input" placeholder="Maintenance Engineer / Pilot" />
+                </div>
+                <div class="form-field span-full">
+                  <label for="mnt-summary">Ringkasan Pekerjaan / Status</label>
+                  <textarea id="mnt-summary" class="textarea" required placeholder="Contoh: Penggantian stabilizer/UPS rusak petir."></textarea>
+                </div>
+                <div class="span-full">
+                  <button type="submit" class="btn btn-primary">Simpan Log Maintenance</button>
+                  <p id="mnt-feedback" class="feedback-line hidden"></p>
+                </div>
+              </form>
+            </article>
+
+            <article class="panel">
+              <div class="panel-head">
+                <h2>Riwayat Maintenance &amp; Status Terkini</h2>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table" style="min-width:520px">
+                  <thead>
+                    <tr>
+                      <th>Tanggal</th>
+                      <th>Unit</th>
+                      <th>Tingkat</th>
+                      <th>Status</th>
+                      <th>Ringkasan</th>
+                    </tr>
+                  </thead>
+                  <tbody id="mnt-history-tbody"></tbody>
+                </table>
+              </div>
+            </article>
+          </div>
+
+          <article class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>Insiden, Error Code DJI &amp; Pelacak CAPA</h2>
+                <p class="panel-note">Referensi resmi FlightHub 2 <code>error-codes.html</code> &amp; EventAPI <code>device_exit_return_home</code>.</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Waktu</th>
+                    <th>Unit</th>
+                    <th>Kode</th>
+                    <th>Level</th>
+                    <th>Ringkasan &amp; Akar Masalah</th>
+                    <th>Tindakan Korektif (CAPA)</th>
+                    <th>PIC / Tenggat</th>
+                  </tr>
+                </thead>
+                <tbody id="incidents-tbody"></tbody>
+              </table>
+            </div>
+          </article>
+        </section>
+
+        <!-- VIEW 5: REPORT STUDIO -->
+        <section id="view-reports" class="section-stack hidden">
+          <div class="no-print" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">
+            <div class="subtabs" role="tablist">
+              <button type="button" class="subtab" data-rtab="daily-pkg" aria-pressed="true">Laporan Harian (PDF Paket)</button>
+              <button type="button" class="subtab" data-rtab="weekly-tbl" aria-pressed="false">Laporan Mingguan / Bulanan</button>
+              <button type="button" class="subtab" data-rtab="whatsapp" aria-pressed="false">Lapsit WhatsApp</button>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;">
+              <button id="btn-run-ai" type="button" class="btn btn-accent btn-sm">Perbarui Analisis AI</button>
+              <button id="btn-export-report-csv" type="button" class="btn btn-sm">Unduh CSV</button>
+              <button id="btn-print-pdf" type="button" class="btn btn-primary btn-sm">Cetak / Simpan PDF</button>
+            </div>
+          </div>
+
+          <!-- Daily Full Package (Adopting 6-page PDF structure + AI Analysis + Maintenance/Status + Leaflet 11km Map) -->
+          <div id="rtab-daily-pkg" class="report-sheet"></div>
+
+          <!-- Weekly / Monthly / 2-Monthly / Yearly Table (Adopting weekly screenshot structure + Maintenance & Compliance) -->
+          <div id="rtab-weekly-tbl" class="report-sheet hidden"></div>
+
+          <!-- WhatsApp Lapsit -->
+          <div id="rtab-whatsapp" class="report-sheet hidden">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+              <div>
+                <h2 style="margin:0;font-size:16px;">Format Lapsit WhatsApp Siap Kirim</h2>
+                <p class="panel-note">Sudah mencakup Analisis AI, realisasi SC/FP/Ad-Hoc, baterai &lt;94%, dan status unit.</p>
+              </div>
+              <button id="btn-copy-wa" type="button" class="btn btn-primary btn-sm">Salin Teks</button>
+            </div>
+            <pre id="wa-preview" class="wa-box"></pre>
+            <p id="wa-feedback" class="feedback-line hidden"></p>
+          </div>
+        </section>
+
+        <!-- VIEW 6: MASTER DOCK, SYNC & AUDIT -->
+        <section id="view-admin" class="section-stack hidden">
+          <div class="grid-2">
+            <article class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2>Sinkronisasi FlightHub 2 Public Cloud</h2>
+                  <p class="panel-note">Skenario: Inspection / Patrol (tanpa DFR). Token disimpan di Supabase Edge Function Secrets.</p>
+                </div>
+                <button id="btn-sync-fh2" type="button" class="btn btn-primary btn-sm">Sync OpenAPI V2.0</button>
+              </div>
+              <ul class="divider-list" style="font-size:13px;">
+                <li><strong>OpenAPI V2.0</strong>: Tarik daftar Project, Device Dock/Aircraft, dan Thing Model (<code>fh2-sync</code>).</li>
+                <li><strong>EventAPI Webhook</strong>: Verifikasi HMAC-SHA256 <code>x-dji-signature</code> untuk <code>ai_alert_record</code>, <code>file_sync_success</code>, &amp; <code>device_exit_return_home</code> (<code>fh2-webhook</code>).</li>
+                <li><strong>FlightHub Sync S3</strong>: Bucket privat Supabase Storage <code>dock3-sync</code> (auto-delete sumber FH2: <strong>OFF</strong>).</li>
+                <li><strong>MQTT Telemetry</strong>: Relay broker (<code>mqtt-bridge/index.js</code>) mengirim batch ke <code>mqtt-ingest</code>.</li>
+              </ul>
+              <p id="sync-feedback" class="feedback-line hidden"></p>
+            </article>
+
+            <article class="panel">
+              <div class="panel-head">
+                <div>
+                  <h2>Lengkapi Metadata Unit Dock</h2>
+                  <p class="panel-note">Khusus peran <code>ADMIN_ANALIS</code> (data unit berasal dari project FH2).</p>
+                </div>
+              </div>
+              <form id="form-dock-meta" class="form-grid">
+                <div class="form-field">
+                  <label for="meta-dock-id">Unit Dock</label>
+                  <select id="meta-dock-id" class="select"></select>
+                </div>
+                <div class="form-field">
+                  <label for="meta-site-code">Kode Site</label>
+                  <input id="meta-site-code" type="text" class="input" placeholder="SUN" />
+                </div>
+                <div class="form-field">
+                  <label for="meta-station-id">Station ID</label>
+                  <input id="meta-station-id" type="text" class="input" placeholder="D3-SUN-1-Kantor" />
+                </div>
+                <div class="form-field">
+                  <label for="meta-pt">PT</label>
+                  <input id="meta-pt" type="text" class="input" placeholder="PT.THIP" />
+                </div>
+                <div class="form-field">
+                  <label for="meta-region">Region</label>
+                  <input id="meta-region" type="text" class="input" placeholder="Riau" />
+                </div>
+                <div class="form-field">
+                  <label for="meta-rollcall">Jam Apel (WIB)</label>
+                  <input id="meta-rollcall" type="time" class="input" value="07:00" />
+                </div>
+                <div class="form-field span-full checkbox-line">
+                  <input id="meta-pilot-assistant" type="checkbox" />
+                  <label for="meta-pilot-assistant">Pilot pengganti merangkap Asisten (eskalasi alasan ke GEM)</label>
+                </div>
+                <div class="span-full">
+                  <button type="submit" class="btn btn-primary">Simpan Metadata</button>
+                  <p id="meta-feedback" class="feedback-line hidden"></p>
+                </div>
+              </form>
+            </article>
+          </div>
+
+          <article class="panel">
+            <div class="panel-head">
+              <h2>Jejak Audit &amp; Riwayat Sinkronisasi</h2>
+            </div>
+            <div id="audit-container" class="empty-state">
+              Pada Mode Preview, perubahan dicatat sementara di sesi browser. Aktifkan login Supabase setelah menjalankan migrasi SQL untuk audit permanen di tabel <code>audit_logs</code>.
+            </div>
+          </article>
+        </section>
+      </main>
+    </div>
+
+    <!-- Supabase Auth Modal -->
+    <div id="auth-modal" class="auth-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+      <div class="auth-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <h2 id="auth-title">Masuk Dock3_Report</h2>
+          <button id="btn-close-auth" type="button" class="btn btn-sm">Tutup</button>
+        </div>
+        <p class="panel-note">Gunakan akun Supabase Auth (peran <code>ADMIN_ANALIS</code> atau <code>TIM_ANALIS</code>).</p>
+        <form id="form-login" class="section-stack" style="gap:12px;">
+          <div class="form-field">
+            <label for="login-email">Email</label>
+            <input id="login-email" type="email" class="input" placeholder="email@perusahaan.com" required />
+          </div>
+          <div class="form-field">
+            <label for="login-password">Password</label>
+            <input id="login-password" type="password" class="input" placeholder="Password akun" required />
+          </div>
+          <button type="submit" class="btn btn-primary">Masuk</button>
+          <p id="login-feedback" class="feedback-line error hidden"></p>
+        </form>
+        <button id="btn-use-preview" type="button" class="btn btn-sm">Lanjutkan Mode Preview (Data Ilustratif)</button>
+      </div>
+    </div>
+
+    <script src="./config.js"></script>
+    <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+    <script type="module" src="./js/app.js"></script>
+  </body>
+</html>
