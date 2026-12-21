@@ -16,8 +16,8 @@ async function resolveBaseUrl(token: string, configured?: string) {
 }
 
 function classifyMissionCode(routeCode = "", taskName = "") {
-  const rxSc = /(^|[^A-Z0-9])SC([0-9_-]|$)/;
-  const rxFp = /(^|[^A-Z0-9])FP([0-9_-]|$)/;
+  const rxSc = /(^|[^A-Z])SC([^A-Z]|$)|SC[0-9]|[0-9]SC/;
+  const rxFp = /(^|[^A-Z])FP([^A-Z]|$)|FP[0-9]|[0-9]FP/;
   const r = routeCode.toUpperCase();
   const n = taskName.toUpperCase();
   if (rxSc.test(r) || rxSc.test(n)) return "SECURITY_PATROL";
@@ -310,18 +310,40 @@ Deno.serve(async (req) => {
           warnings.push(`Recent tasks ${projectName}: (${recRes.code}) ${recRes.message}`);
         } else {
           const recentList: Array<Record<string, unknown>> = Array.isArray(recRes.data?.list) ? recRes.data.list : [];
-          const taskUuids = recentList.map((t) => String(t.uuid ?? "")).filter(Boolean);
+          const recentUuids = recentList.map((t) => String(t.uuid ?? "")).filter(Boolean);
+
+          // Also refresh any previously synced FH2 tasks still stuck in Hold (waiting/preparing/executing/paused),
+          // because /flight-tasks/recent only returns the latest task per device and drops earlier finished ones.
+          const { data: pendingRows } = await supabase
+            .from("flight_missions")
+            .select("fh2_task_uuid")
+            .eq("dock_id", dockRow.id)
+            .eq("source", "FH2_API")
+            .eq("status", "Hold")
+            .not("fh2_task_uuid", "is", null)
+            .limit(100);
+          const pendingUuids = (pendingRows ?? []).map((r) => String(r.fh2_task_uuid ?? "")).filter(Boolean);
+          const taskUuids = Array.from(new Set([...recentUuids, ...pendingUuids]));
 
           // Enrich with batch details (completed_at, begin_at, end_at, status=5 success).
-          let detailedTasks: Array<Record<string, unknown>> = recentList;
-          if (taskUuids.length > 0) {
-            const qs = taskUuids.map((id) => `task_uuids=${encodeURIComponent(id)}`).join("&");
+          const detailedMap = new Map<string, Record<string, unknown>>();
+          for (const t of recentList) {
+            const id = String(t.uuid ?? "");
+            if (id) detailedMap.set(id, t);
+          }
+          for (let i = 0; i < taskUuids.length; i += 50) {
+            const chunk = taskUuids.slice(i, i + 50);
+            const qs = chunk.map((id) => `task_uuids=${encodeURIComponent(id)}`).join("&");
             const batchPath = `/openapi/v2.0/workspaces/${encodeURIComponent(uuid)}/flight-tasks/batch?${qs}`;
             const batchRes = await fh2Request(baseUrl, batchPath, { token: fh2Token, projectUuid: uuid });
-            if (batchRes.ok && Array.isArray(batchRes.data?.list) && batchRes.data.list.length > 0) {
-              detailedTasks = batchRes.data.list as Array<Record<string, unknown>>;
+            if (batchRes.ok && Array.isArray(batchRes.data?.list)) {
+              for (const bt of batchRes.data.list as Array<Record<string, unknown>>) {
+                const id = String(bt.uuid ?? "");
+                if (id) detailedMap.set(id, bt);
+              }
             }
           }
+          const detailedTasks: Array<Record<string, unknown>> = Array.from(detailedMap.values());
 
           for (const task of detailedTasks) {
             const taskUuid = String(task.uuid ?? "");

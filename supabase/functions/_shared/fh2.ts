@@ -7,8 +7,8 @@ export const FH2_PUBLIC_HOSTS = [
 ];
 
 export function classifyMissionCode(routeCode = "", missionId = "") {
-  const rxSc = /(^|[^A-Z0-9])SC([0-9_-]|$)/;
-  const rxFp = /(^|[^A-Z0-9])FP([0-9_-]|$)/;
+  const rxSc = /(^|[^A-Z])SC([^A-Z]|$)|SC[0-9]|[0-9]SC/;
+  const rxFp = /(^|[^A-Z])FP([^A-Z]|$)|FP[0-9]|[0-9]FP/;
   const a = String(routeCode || "").toUpperCase();
   const b = String(missionId || "").toUpperCase();
   if (rxSc.test(a) || rxSc.test(b)) return "SECURITY_PATROL";

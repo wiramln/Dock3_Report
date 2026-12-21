@@ -64,8 +64,8 @@ export const DJI_ERROR_CODES = {
  * SC = SECURITY_PATROL, FP = FIRE_PATROL, anything else = AD_HOC.
  */
 export function classifyMissionCode(routeCode = "", missionId = "") {
-  const rxSc = /(^|[^A-Z0-9])SC([0-9_-]|$)/;
-  const rxFp = /(^|[^A-Z0-9])FP([0-9_-]|$)/;
+  const rxSc = /(^|[^A-Z])SC([^A-Z]|$)|SC[0-9]|[0-9]SC/;
+  const rxFp = /(^|[^A-Z])FP([^A-Z]|$)|FP[0-9]|[0-9]FP/;
   const r = String(routeCode || "").toUpperCase();
   const m = String(missionId || "").toUpperCase();
   if (rxSc.test(r) || rxSc.test(m)) return "SECURITY_PATROL";

@@ -19,10 +19,16 @@ import {
 
 test("classifyMissionCode detects SC, FP, and falls back to AD_HOC", () => {
   assert.equal(classifyMissionCode("SC-01"), "SECURITY_PATROL");
+  assert.equal(classifyMissionCode("SC 01"), "SECURITY_PATROL");
+  assert.equal(classifyMissionCode("SC-HS-02"), "SECURITY_PATROL");
+  assert.equal(classifyMissionCode("THP6SC01"), "SECURITY_PATROL");
   assert.equal(classifyMissionCode("d3_sc_02"), "SECURITY_PATROL");
   assert.equal(classifyMissionCode("FP-14"), "FIRE_PATROL");
+  assert.equal(classifyMissionCode("FP 02"), "FIRE_PATROL");
   assert.equal(classifyMissionCode("FP13"), "FIRE_PATROL");
+  assert.equal(classifyMissionCode("THP6FP01"), "FIRE_PATROL");
   assert.equal(classifyMissionCode("", "SUN_1_FP02_261216"), "FIRE_PATROL");
+  assert.equal(classifyMissionCode("SCAN-BLOK"), "AD_HOC");
   assert.equal(classifyMissionCode("ADH-DRAIN"), "AD_HOC");
   assert.equal(classifyMissionCode("FLYTO-EAST"), "AD_HOC");
   assert.equal(classifyMissionCode("TEST-RTH"), "AD_HOC");
