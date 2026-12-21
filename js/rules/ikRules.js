@@ -1,6 +1,7 @@
 // Single source of truth for Dock3_Report business rules (IK 001/plantech/IK/V/2026 Rev 03
 // plus KPN operational update: on FDR NORMAL, min. 3 flights/day may use SC and/or Ad-Hoc).
 
+export const DATA_START_DATE = "2026-12-01";
 export const MIN_FLIGHTS_PER_DAY = 3;
 export const MIN_TAKEOFF_BATTERY_PCT = 94;
 export const MAX_WIND_MS = 10;

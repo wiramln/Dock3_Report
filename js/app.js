@@ -1,4 +1,5 @@
 import {
+  DATA_START_DATE,
   MIN_FLIGHTS_PER_DAY,
   MAINTENANCE_LIMITS,
   REASON_CATEGORIES,
@@ -139,19 +140,35 @@ function getFilteredDocks() {
 }
 
 function getPeriodRange() {
-  const end = state.date;
-  if (state.horizon === "monthly") {
-    const start = `${end.slice(0, 7)}-01`;
+  const end = state.date && state.date >= DATA_START_DATE ? state.date : DATA_START_DATE;
+  if (state.horizon === "monthly" || state.horizon === "bimonthly" || state.horizon === "yearly") {
+    const start = state.horizon === "monthly" && `${end.slice(0, 7)}-01` >= DATA_START_DATE
+      ? `${end.slice(0, 7)}-01`
+      : DATA_START_DATE;
     const sDt = new Date(`${start}T00:00:00Z`);
     const eDt = new Date(`${end}T00:00:00Z`);
     const days = Math.max(1, Math.floor((eDt.getTime() - sDt.getTime()) / 86400000) + 1);
     return { start, end, days };
   }
-  const days = getHorizonDays(state.horizon);
+  const targetDays = getHorizonDays(state.horizon);
   const dt = new Date(`${end}T00:00:00Z`);
-  dt.setUTCDate(dt.getUTCDate() - (days - 1));
-  const start = dt.toISOString().slice(0, 10);
+  dt.setUTCDate(dt.getUTCDate() - (targetDays - 1));
+  const rawStart = dt.toISOString().slice(0, 10);
+  const start = rawStart < DATA_START_DATE ? DATA_START_DATE : rawStart;
+  const sDt = new Date(`${start}T00:00:00Z`);
+  const eDt = new Date(`${end}T00:00:00Z`);
+  const days = Math.max(1, Math.floor((eDt.getTime() - sDt.getTime()) / 86400000) + 1);
   return { start, end, days };
+}
+
+function getDataInPeriod(start, end) {
+  const missions = state.missions.filter((m) => m.mission_date >= start && m.mission_date <= end);
+  const detections = state.detections.filter((x) => {
+    const d = String(x.detected_at || "").slice(0, 10);
+    return d >= start && d <= end;
+  });
+  const inputs = state.inputs.filter((i) => i.report_date >= start && i.report_date <= end);
+  return { missions, detections, inputs };
 }
 
 function computeComplianceByDock(docks) {
@@ -185,9 +202,10 @@ function buildMetricsPayload(docks, complianceMap, overrides = {}) {
     : getPeriodRange();
 
   const dockIds = new Set(docks.map((d) => d.id));
-  const msns = state.missions.filter((m) => dockIds.has(m.dock_id) && m.status !== "Suspend");
-  const dets = state.detections.filter((x) => dockIds.has(x.dock_id));
-  const inps = state.inputs.filter((i) => dockIds.has(i.dock_id));
+  const periodData = getDataInPeriod(start, end);
+  const msns = periodData.missions.filter((m) => dockIds.has(m.dock_id) && m.status !== "Suspend");
+  const dets = periodData.detections.filter((x) => dockIds.has(x.dock_id));
+  const inps = periodData.inputs.filter((i) => dockIds.has(i.dock_id));
 
   const fpFlown = msns.filter((m) => (m.status === "Selesai" || m.status === "RTH") && m.fungsi === "FIRE_PATROL").length;
   const scFlown = msns.filter((m) => (m.status === "Selesai" || m.status === "RTH") && m.fungsi === "SECURITY_PATROL").length;
@@ -400,10 +418,11 @@ function renderOverview(docks, complianceMap, metrics) {
   renderOverallAiBox(document.getElementById("overview-ai-box"), "overview");
 
   // Chart series per Dock (shows horizontal line at min 3 flights/day * days).
-  const { days } = getPeriodRange();
+  const { start: chartStart, end: chartEnd, days } = getPeriodRange();
+  const chartData = getDataInPeriod(chartStart, chartEnd);
   const minLine = MIN_FLIGHTS_PER_DAY * days;
   const series = docks.map((d) => {
-    const msns = state.missions.filter((m) => m.dock_id === d.id && m.status !== "Suspend");
+    const msns = chartData.missions.filter((m) => m.dock_id === d.id && m.status !== "Suspend");
     return {
       label: d.site_code || d.fh2_project_name.slice(0, 6),
       sc: msns.filter((m) => (m.status === "Selesai" || m.status === "RTH") && m.fungsi === "SECURITY_PATROL").length,
@@ -774,7 +793,8 @@ function renderReports(docks, complianceMap, metrics, analysis) {
   initDailyMap(docks, dailyDets);
 
   // Weekly / Monthly / 2-Monthly / Yearly Report Table
-  const wRows = aggregateWeeklyRows(docks, state.missions, state.detections, state.inputs, complianceMap);
+  const periodData = getDataInPeriod(start, end);
+  const wRows = aggregateWeeklyRows(docks, periodData.missions, periodData.detections, periodData.inputs, complianceMap);
   const sum = (k) => wRows.reduce((s, r) => s + r[k], 0);
   const totFlights = sum("total");
   const weeklyContainer = document.getElementById("rtab-weekly-tbl");
@@ -873,12 +893,14 @@ function renderRegionEmailTab() {
 
   const dt = new Date(`${state.date}T00:00:00Z`);
   dt.setUTCDate(dt.getUTCDate() - 6);
-  const wStart = dt.toISOString().slice(0, 10);
+  const rawWStart = dt.toISOString().slice(0, 10);
+  const wStart = rawWStart < DATA_START_DATE ? DATA_START_DATE : rawWStart;
   const periodLabel = `${wStart} s.d. ${state.date}`;
 
   const regionDocks = state.docks.filter((d) => d.region === region);
   const regionCmap = computeComplianceByDock(regionDocks);
-  const regionRows = aggregateWeeklyRows(regionDocks, state.missions, state.detections, state.inputs, regionCmap);
+  const regionPeriod = getDataInPeriod(wStart, state.date);
+  const regionRows = aggregateWeeklyRows(regionDocks, regionPeriod.missions, regionPeriod.detections, regionPeriod.inputs, regionCmap);
   const regionMetrics = buildMetricsPayload(regionDocks, regionCmap, {
     scope: "region",
     horizon: "weekly",
@@ -1096,8 +1118,8 @@ async function refreshLiveIfAuthed() {
         const filterDateEl = document.getElementById("filter-date");
         if (filterDateEl) filterDateEl.value = wibToday;
       }
-      const { start, end } = getPeriodRange();
-      const live = await loadLiveDataset(start, end);
+      const { end } = getPeriodRange();
+      const live = await loadLiveDataset(DATA_START_DATE, end);
       state.docks = live.docks;
       state.missions = live.missions;
       state.detections = live.detections;
@@ -1597,7 +1619,9 @@ function wireEvents() {
   document.getElementById("btn-export-report-csv").addEventListener("click", () => {
     const docks = getFilteredDocks();
     const cmap = computeComplianceByDock(docks);
-    const rows = aggregateWeeklyRows(docks, state.missions, state.detections, state.inputs, cmap);
+    const { start, end } = getPeriodRange();
+    const pd = getDataInPeriod(start, end);
+    const rows = aggregateWeeklyRows(docks, pd.missions, pd.detections, pd.inputs, cmap);
     exportRowsToCsv(
       `Dock3_Report_${state.horizon}_${state.date}.csv`,
       ["PT", "Site", "Total", "SC", "FP", "AdHoc", "Done", "DonePct", "RTH", "RTHPct", "Cancel", "CancelPct", "AI_Hotspot", "AI_Vehicle", "AI_Boat", "AI_Human", "AI_Total", "Conf_Total", "CatatanKegiatan", "AlasanKeterangan", "ScorePct", "StatusPerangkat", "Remarks"],
