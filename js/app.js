@@ -9,6 +9,7 @@ import {
   buildRuleBasedAnalysis,
   computeActiveDays,
   buildDeviceHealthAlerts,
+  buildMissionRemarkId,
   getHorizonDays,
 } from "./rules/ikRules.js";
 import {
@@ -137,8 +138,15 @@ function getFilteredDocks() {
 }
 
 function getPeriodRange() {
-  const days = getHorizonDays(state.horizon);
   const end = state.date;
+  if (state.horizon === "monthly") {
+    const start = `${end.slice(0, 7)}-01`;
+    const sDt = new Date(`${start}T00:00:00Z`);
+    const eDt = new Date(`${end}T00:00:00Z`);
+    const days = Math.max(1, Math.floor((eDt.getTime() - sDt.getTime()) / 86400000) + 1);
+    return { start, end, days };
+  }
+  const days = getHorizonDays(state.horizon);
   const dt = new Date(`${end}T00:00:00Z`);
   dt.setUTCDate(dt.getUTCDate() - (days - 1));
   const start = dt.toISOString().slice(0, 10);
@@ -602,6 +610,7 @@ function renderReports(docks, complianceMap, metrics, analysis) {
         <thead>
           <tr>
             <th rowspan="2">No</th>
+            ${docks.length > 1 ? `<th rowspan="2">PT</th>` : ""}
             <th rowspan="2">Mission ID</th>
             <th rowspan="2">Waktu</th>
             <th rowspan="2">Fungsi</th>
@@ -623,8 +632,11 @@ function renderReports(docks, complianceMap, metrics, analysis) {
           ${dailyMsns.map((m, i) => {
             const detCount = dailyDets.filter((x) => x.mission_id === m.mission_id).length;
             const battErr = typeof m.takeoff_battery_pct === "number" && m.takeoff_battery_pct < 94;
+            const dObj = state.docks.find((d) => d.id === m.dock_id);
+            const ketText = buildMissionRemarkId(m);
             return `<tr>
               <td class="num">${i + 1}</td>
+              ${docks.length > 1 ? `<td>${escapeHtml(dObj?.pt_name || "-")}</td>` : ""}
               <td class="tabular-nums">${escapeHtml(m.mission_id)}</td>
               <td class="tabular-nums">${escapeHtml(m.start_time || "-")} - ${escapeHtml(m.end_time || "-")}</td>
               <td>${escapeHtml(FUNGSI_LABELS[m.fungsi] || m.fungsi)}</td>
@@ -636,9 +648,9 @@ function renderReports(docks, complianceMap, metrics, analysis) {
               <td class="num ${battErr ? "text-err" : ""}">${m.takeoff_battery_pct ?? "-"}</td>
               <td class="num">${m.landing_battery_pct ?? "-"}</td>
               <td class="num">${detCount}</td>
-              <td>${escapeHtml(m.remarks || "")}</td>
+              <td>${escapeHtml(ketText)}</td>
             </tr>`;
-          }).join("") || `<tr><td colspan="13" class="empty-state">Tidak ada log misi pada tanggal ${escapeHtml(state.date)}.</td></tr>`}
+          }).join("") || `<tr><td colspan="${docks.length > 1 ? 14 : 13}" class="empty-state">Tidak ada log misi pada tanggal ${escapeHtml(state.date)}.</td></tr>`}
         </tbody>
       </table>
     </div>
@@ -646,9 +658,10 @@ function renderReports(docks, complianceMap, metrics, analysis) {
     <div>
       <h3 style="margin:6px 0 8px;font-size:14px;">Status Perangkat, Maintenance &amp; Catatan Kegiatan (${escapeHtml(state.date)})</h3>
       <div class="table-wrap">
-        <table class="kpn-table" style="min-width:740px;">
+        <table class="kpn-table" style="min-width:780px;">
           <thead>
             <tr>
+              ${docks.length > 1 ? `<th>PT</th>` : ""}
               <th>Unit</th>
               <th>Status Dock / Drone / Relay</th>
               <th>Target FDR</th>
@@ -668,6 +681,7 @@ function renderReports(docks, complianceMap, metrics, analysis) {
               const actReason = inp.activity_reason || inp.non_compliance_reason_detail || "-";
               const devStatus = `D:${d.dock_active_status || d.operational_status} | Dr:${d.drone_active_status || "AKTIF"} | R:${d.relay_present === false ? "N/A" : (d.relay_active_status || "AKTIF")}`;
               return `<tr>
+                ${docks.length > 1 ? `<td>${escapeHtml(d.pt_name || "-")}</td>` : ""}
                 <td><strong>${escapeHtml(d.site_code || d.fh2_project_name)}</strong></td>
                 <td style="font-size:11px;">${escapeHtml(devStatus)}</td>
                 <td>${escapeHtml(c.fdrLevel)} (min. ${c.targetTotal})</td>
@@ -763,6 +777,7 @@ function renderReports(docks, complianceMap, metrics, analysis) {
       <table class="kpn-table">
         <thead>
           <tr>
+            <th rowspan="2">PT</th>
             <th rowspan="2">Site</th>
             <th colspan="4">Flights</th>
             <th colspan="6">Completion</th>
@@ -781,6 +796,7 @@ function renderReports(docks, complianceMap, metrics, analysis) {
         </thead>
         <tbody>
           ${wRows.map((r) => `<tr>
+            <td>${escapeHtml(r.ptName || r.dock?.pt_name || "-")}</td>
             <td><strong>${escapeHtml(r.site)}</strong></td>
             <td class="num">${r.total}</td><td class="num">${r.security}</td><td class="num">${r.hotspot}</td><td class="num">${r.adhoc}</td>
             <td class="num">${r.done}</td><td class="num">${r.donePct}%</td><td class="num">${r.rth}</td><td class="num">${r.rthPct}%</td><td class="num">${r.cancel}</td><td class="num">${r.cancelPct}%</td>
@@ -794,6 +810,7 @@ function renderReports(docks, complianceMap, metrics, analysis) {
         </tbody>
         <tfoot>
           <tr>
+            <td>-</td>
             <td>Total</td>
             <td class="num">${totFlights}</td><td class="num">${sum("security")}</td><td class="num">${sum("hotspot")}</td><td class="num">${sum("adhoc")}</td>
             <td class="num">${sum("done")}</td><td class="num">${totFlights ? Math.round((sum("done") / totFlights) * 100) : 0}%</td>
@@ -1055,6 +1072,7 @@ async function refreshLiveIfAuthed() {
           day: "2-digit",
         }).format(new Date());
         state.date = wibToday;
+        state.horizon = "monthly";
         const filterDateEl = document.getElementById("filter-date");
         if (filterDateEl) filterDateEl.value = wibToday;
       }
@@ -1562,8 +1580,8 @@ function wireEvents() {
     const rows = aggregateWeeklyRows(docks, state.missions, state.detections, state.inputs, cmap);
     exportRowsToCsv(
       `Dock3_Report_${state.horizon}_${state.date}.csv`,
-      ["Site", "Total", "SC", "FP", "AdHoc", "Done", "DonePct", "RTH", "RTHPct", "Cancel", "CancelPct", "AI_Hotspot", "AI_Vehicle", "AI_Boat", "AI_Human", "AI_Total", "Conf_Total", "CatatanKegiatan", "AlasanKeterangan", "ScorePct", "StatusPerangkat", "Remarks"],
-      rows.map((r) => [r.site, r.total, r.security, r.hotspot, r.adhoc, r.done, r.donePct, r.rth, r.rthPct, r.cancel, r.cancelPct, r.aiTemp, r.aiVehicle, r.aiBoat, r.aiHuman, r.aiTotal, r.confTotal, r.activityNote, r.activityReason, r.scorePct, r.deviceStatusSummary, r.remarks]),
+      ["PT", "Site", "Total", "SC", "FP", "AdHoc", "Done", "DonePct", "RTH", "RTHPct", "Cancel", "CancelPct", "AI_Hotspot", "AI_Vehicle", "AI_Boat", "AI_Human", "AI_Total", "Conf_Total", "CatatanKegiatan", "AlasanKeterangan", "ScorePct", "StatusPerangkat", "Remarks"],
+      rows.map((r) => [r.ptName || r.dock?.pt_name || "-", r.site, r.total, r.security, r.hotspot, r.adhoc, r.done, r.donePct, r.rth, r.rthPct, r.cancel, r.cancelPct, r.aiTemp, r.aiVehicle, r.aiBoat, r.aiHuman, r.aiTotal, r.confTotal, r.activityNote, r.activityReason, r.scorePct, r.deviceStatusSummary, r.remarks]),
     );
   });
 

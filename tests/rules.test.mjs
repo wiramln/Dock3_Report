@@ -6,6 +6,7 @@ import {
   buildRuleBasedAnalysis,
   computeActiveDays,
   buildDeviceHealthAlerts,
+  buildMissionRemarkId,
 } from "../js/rules/ikRules.js";
 import { aggregateWeeklyRows, buildRegionHeadEmail } from "../js/services/reportEngine.js";
 import {
@@ -216,4 +217,43 @@ test("buildRegionHeadEmail includes filtered table, Catatan Kegiatan, Alasan, an
   assert.ok(!pkg.htmlBody.includes("D3-THP6-1-Kantor"));
   assert.ok(pkg.emlContent.includes("MIME-Version: 1.0"));
   assert.ok(pkg.mailtoUrl.startsWith("mailto:rh%40kpnplantation.com"));
+  assert.ok(pkg.htmlBody.includes(">PT</th>"));
 });
+
+test("buildMissionRemarkId generates Indonesian reasons for RTH, Cancel, Suspend, Hold", () => {
+  assert.equal(buildMissionRemarkId({ status: "Selesai", remarks: "FH2 Task: SC-01" }), "");
+  assert.equal(
+    buildMissionRemarkId({ status: "Selesai", remarks: "Catatan manual analis" }),
+    "Catatan manual analis",
+  );
+  assert.ok(
+    buildMissionRemarkId({ status: "RTH", max_wind_ms: 14, remarks: "FH2 Task: FP-01" }).includes("angin kencang"),
+  );
+  assert.ok(
+    buildMissionRemarkId({ status: "RTH", landing_battery_pct: 18, remarks: "FH2 Task: FP-02" }).includes("baterai rendah"),
+  );
+  assert.ok(
+    buildMissionRemarkId({ status: "RTH", remarks: "FH2 Task: FP-03" }).includes("partially_done"),
+  );
+  assert.ok(
+    buildMissionRemarkId({ status: "Cancel", raw_payload: { status: 1 }, remarks: "FH2 Task: SC-02" }).includes("starting_failure"),
+  );
+  assert.ok(
+    buildMissionRemarkId({ status: "Cancel", raw_payload: { status: 4 }, remarks: "FH2 Task: SC-03" }).includes("terminated"),
+  );
+  assert.ok(
+    buildMissionRemarkId({ status: "Suspend", remarks: "" }).includes("ditunda"),
+  );
+  assert.ok(
+    buildMissionRemarkId({ status: "Hold", raw_payload: { status: 3 }, remarks: "" }).includes("dijeda"),
+  );
+});
+
+test("aggregateWeeklyRows includes ptName from dock record", () => {
+  const cmap = new Map(SAMPLE_DOCKS.map((d) => [d.id, { ikStatus: "Patuh", scorePct: 95 }]));
+  const rows = aggregateWeeklyRows(SAMPLE_DOCKS, SAMPLE_MISSIONS, SAMPLE_DETECTIONS, SAMPLE_INPUTS, cmap);
+  const sun = rows.find((r) => r.site === "SUN");
+  assert.ok(sun);
+  assert.equal(sun.ptName, sun.dock.pt_name || "-");
+});
+

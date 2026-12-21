@@ -39,6 +39,7 @@ export function aggregateWeeklyRows(docks, missions, detections, inputs, complia
     return {
       dock: d,
       site: d.site_code || d.fh2_project_name,
+      ptName: d.pt_name || "-",
       total,
       security,
       hotspot,
@@ -94,6 +95,7 @@ export function buildRegionHeadEmail({ region, head, periodLabel, rows = [], ana
 
   const htmlRows = rows.map((r) => `
     <tr>
+      <td style="border:1px solid #d1d5db;padding:6px 8px;">${escapeHtmlBasic(r.ptName || r.dock.pt_name || "-")}</td>
       <td style="border:1px solid #d1d5db;padding:6px 8px;font-weight:600;">${escapeHtmlBasic(r.site)}<div style="font-size:11px;color:#6b7280;font-weight:400;">${escapeHtmlBasic(r.dock.fh2_project_name)}</div></td>
       <td style="border:1px solid #d1d5db;padding:6px 8px;text-align:right;">${r.total}</td>
       <td style="border:1px solid #d1d5db;padding:6px 8px;text-align:right;">${r.hotspot}</td>
@@ -106,13 +108,14 @@ export function buildRegionHeadEmail({ region, head, periodLabel, rows = [], ana
       <td style="border:1px solid #d1d5db;padding:6px 8px;font-size:11px;">${escapeHtmlBasic(r.deviceStatusSummary)}</td>
     </tr>`).join("");
 
-  const htmlBody = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#111827;line-height:1.5;max-width:960px;">
+  const htmlBody = `<div style="font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#111827;line-height:1.5;max-width:1020px;">
   <p>Yth. Bapak/Ibu <strong>${escapeHtmlBasic(headName)}</strong>,</p>
   <p>Berikut kami sampaikan laporan mingguan operasional <strong>DJI Dock 3</strong> khusus <strong>${escapeHtmlBasic(region)}</strong> untuk periode <strong>${escapeHtmlBasic(periodLabel)}</strong>.</p>
   <h3 style="margin:16px 0 8px;font-size:14px;color:#111827;">1. Tabel Mingguan Operasional (${escapeHtmlBasic(region)})</h3>
   <table style="border-collapse:collapse;width:100%;font-size:12px;">
     <thead>
       <tr style="background:#b91c1c;color:#ffffff;">
+        <th style="border:1px solid #991b1b;padding:7px 8px;text-align:left;">PT</th>
         <th style="border:1px solid #991b1b;padding:7px 8px;text-align:left;">Unit / Site</th>
         <th style="border:1px solid #991b1b;padding:7px 8px;text-align:right;">Total</th>
         <th style="border:1px solid #991b1b;padding:7px 8px;text-align:right;">FP</th>
@@ -126,7 +129,7 @@ export function buildRegionHeadEmail({ region, head, periodLabel, rows = [], ana
       </tr>
     </thead>
     <tbody>
-      ${htmlRows || `<tr><td colspan="10" style="border:1px solid #d1d5db;padding:10px;text-align:center;color:#6b7280;">Tidak ada unit pada region ini.</td></tr>`}
+      ${htmlRows || `<tr><td colspan="11" style="border:1px solid #d1d5db;padding:10px;text-align:center;color:#6b7280;">Tidak ada unit pada region ini.</td></tr>`}
     </tbody>
   </table>
   <h3 style="margin:18px 0 6px;font-size:14px;color:#111827;">2. Analisis: Apa yang Sudah Dilakukan</h3>
@@ -140,7 +143,7 @@ export function buildRegionHeadEmail({ region, head, periodLabel, rows = [], ana
 </div>`;
 
   const textRows = rows.map((r) =>
-    `- ${r.site}: Total ${r.total} (FP:${r.hotspot}, SC:${r.security}, Ad-Hoc:${r.adhoc}), Selesai ${r.done} (${r.donePct}%), AI/Conf ${r.aiTotal}/${r.confTotal} | Catatan Kegiatan: ${r.activityNote} | Alasan: ${r.activityReason || "-"} | ${r.deviceStatusSummary}`
+    `- ${r.ptName || r.dock.pt_name || "-"} | ${r.site}: Total ${r.total} (FP:${r.hotspot}, SC:${r.security}, Ad-Hoc:${r.adhoc}), Selesai ${r.done} (${r.donePct}%), AI/Conf ${r.aiTotal}/${r.confTotal} | Catatan Kegiatan: ${r.activityNote} | Alasan: ${r.activityReason || "-"} | ${r.deviceStatusSummary}`
   ).join("\n");
 
   const textBody = `Yth. Bapak/Ibu ${headName},

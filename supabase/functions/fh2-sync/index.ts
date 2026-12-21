@@ -328,6 +328,21 @@ Deno.serve(async (req) => {
               if (diffMin >= 0 && diffMin <= 600) durationMin = Math.round(diffMin * 10) / 10;
             }
 
+            const mappedStatus = mapFh2TaskStatus(task.status);
+            const rawCode = Number(task.status);
+            let remarkText = `FH2 Task: ${taskName}`;
+            if (mappedStatus === "RTH") {
+              remarkText = `RTH sebelum rute selesai penuh (status FH2: partially_done). Task: ${taskName}`;
+            } else if (mappedStatus === "Cancel") {
+              remarkText = rawCode === 1
+                ? `Misi gagal dimulai (starting_failure di FlightHub 2). Task: ${taskName}`
+                : `Misi dihentikan atau dibatalkan (terminated di FlightHub 2). Task: ${taskName}`;
+            } else if (mappedStatus === "Suspend") {
+              remarkText = `Misi ditunda/suspend (cuaca atau instruksi operasional). Task: ${taskName}`;
+            } else if (mappedStatus === "Selesai") {
+              remarkText = "";
+            }
+
             const { error: msnErr } = await supabase.from("flight_missions").upsert(
               {
                 mission_id: taskUuid,
@@ -341,8 +356,8 @@ Deno.serve(async (req) => {
                 duration_min: durationMin,
                 route_code: routeCode,
                 fungsi: classifyMissionCode(routeCode, taskName),
-                status: mapFh2TaskStatus(task.status),
-                remarks: `FH2 Task: ${taskName}`,
+                status: mappedStatus,
+                remarks: remarkText,
                 source: "FH2_API",
                 raw_payload: task,
                 updated_at: nowIso,

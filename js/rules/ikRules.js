@@ -280,6 +280,54 @@ export function buildDeviceHealthAlerts(dock) {
   return alerts;
 }
 
+/**
+ * Formats Indonesian operational reason for the "Keterangan" column when a mission
+ * is RTH, Cancel, or Suspend. Preserves analyst/custom notes when present.
+ */
+export function buildMissionRemarkId(mission = {}) {
+  const status = String(mission.status || "");
+  const rawRemark = String(mission.remarks || "").trim();
+  const isGenericFh2 = /^FH2 Task:/i.test(rawRemark);
+  const rawStatus = mission.raw_payload?.status;
+  const rawReason = String(mission.raw_payload?.reason || mission.raw_payload?.error_message || "").trim();
+
+  if (rawRemark && !isGenericFh2) return rawRemark;
+  if (status === "Selesai") return rawRemark && !isGenericFh2 ? rawRemark : "";
+
+  if (status === "RTH") {
+    if (rawReason) return `RTH: ${rawReason}`;
+    if (typeof mission.max_wind_ms === "number" && mission.max_wind_ms > MAX_WIND_MS) {
+      return `RTH otomatis karena angin kencang ${mission.max_wind_ms} m/s (> ${MAX_WIND_MS} m/s).`;
+    }
+    if (typeof mission.landing_battery_pct === "number" && mission.landing_battery_pct <= RTH_BATTERY_PCT) {
+      return `RTH otomatis karena baterai rendah (${mission.landing_battery_pct}%).`;
+    }
+    return "RTH sebelum rute selesai penuh (status FlightHub 2: partially_done).";
+  }
+
+  if (status === "Cancel") {
+    if (rawReason) return `Batal: ${rawReason}`;
+    if (Number(rawStatus) === 1) return "Misi gagal dimulai di FlightHub 2 (starting_failure).";
+    if (Number(rawStatus) === 4) return "Misi dihentikan atau dibatalkan (terminated di FlightHub 2).";
+    return "Misi dibatalkan sebelum selesai.";
+  }
+
+  if (status === "Suspend") {
+    if (rawReason) return `Ditunda: ${rawReason}`;
+    return "Misi ditunda (suspended) akibat cuaca atau instruksi operasional.";
+  }
+
+  if (status === "Hold") {
+    if (rawReason) return `Hold: ${rawReason}`;
+    if (Number(rawStatus) === 3) return "Misi dijeda sementara (paused di FlightHub 2).";
+    if (Number(rawStatus) === 2) return "Misi sedang berjalan.";
+    if (Number(rawStatus) === 0 || Number(rawStatus) === 9) return "Misi menunggu jadwal peluncuran.";
+    return "Misi tertahan / belum selesai.";
+  }
+
+  return rawRemark;
+}
+
 export function getHorizonDays(horizon) {
   if (horizon === "daily") return 1;
   if (horizon === "weekly") return 7;
