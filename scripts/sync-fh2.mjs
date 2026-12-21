@@ -93,7 +93,15 @@ for (const p of list) {
     const isDock3 = /^D3-/i.test(String(p.name || ""));
     const dockOnline = typeof gw.device_online_status === "boolean" ? gw.device_online_status : gw.online !== false;
     const droneSn = dr?.sn || pair.drone_sn || null;
-    const droneOnline = dr && typeof dr.device_online_status === "boolean" ? dr.device_online_status : Boolean(droneSn && dockOnline);
+    const droneOnlineRaw = dr && typeof dr.device_online_status === "boolean" ? dr.device_online_status : null;
+    const droneOnline = droneOnlineRaw === true || (Boolean(droneSn) && dockOnline);
+    const droneNote = !droneSn
+      ? "SN drone belum terdeteksi di FlightHub 2."
+      : droneOnlineRaw === true
+        ? "Drone online / aktif."
+        : dockOnline
+          ? "Standby di dalam Dock (Dock online)."
+          : "Dock dan drone offline di FlightHub 2.";
     const patch = {
       fh2_project_uuid: p.uuid,
       fh2_project_name: p.name,
@@ -104,6 +112,7 @@ for (const p of list) {
       operational_status: isDock3 ? (dockOnline ? "ONLINE" : "OFFLINE") : "INACTIVE",
       dock_active_status: isDock3 ? (dockOnline ? "AKTIF" : "TIDAK_AKTIF") : "TIDAK_AKTIF",
       drone_active_status: droneOnline ? "AKTIF" : "TIDAK_AKTIF",
+      drone_active_note: droneNote,
       last_synced_at: new Date().toISOString(),
     };
     if (relayPair) {

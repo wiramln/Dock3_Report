@@ -153,9 +153,18 @@ Deno.serve(async (req) => {
         const dockOnline = typeof gw.device_online_status === "boolean"
           ? gw.device_online_status
           : gw.online !== false;
-        const droneOnline = dr && typeof dr.device_online_status === "boolean"
+        const droneOnlineRaw = dr && typeof dr.device_online_status === "boolean"
           ? dr.device_online_status
-          : Boolean(droneSn && dockOnline);
+          : null;
+        // On DJI Dock 3, FH2 reports drone.device_online_status=false while the aircraft sleeps/charges inside an online Dock.
+        const droneOnline = droneOnlineRaw === true || (Boolean(droneSn) && dockOnline);
+        const droneNote = !droneSn
+          ? "SN drone belum terdeteksi di FlightHub 2."
+          : droneOnlineRaw === true
+            ? "Drone online / aktif."
+            : dockOnline
+              ? "Standby di dalam Dock (Dock online)."
+              : "Dock dan drone offline di FlightHub 2.";
 
         const patch: Record<string, unknown> = {
           dock_sn: dockSn || null,
@@ -163,6 +172,7 @@ Deno.serve(async (req) => {
           operational_status: isDock3 ? (dockOnline ? "ONLINE" : "OFFLINE") : "INACTIVE",
           dock_active_status: isDock3 ? (dockOnline ? "AKTIF" : "TIDAK_AKTIF") : "TIDAK_AKTIF",
           drone_active_status: droneOnline ? "AKTIF" : "TIDAK_AKTIF",
+          drone_active_note: droneNote,
           updated_at: nowIso,
         };
         if (relayPair) {
