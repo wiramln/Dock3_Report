@@ -289,5 +289,17 @@ test("getMissionDisplayStatus distinguishes Terjadwal, Persiapan, Berjalan, Hold
       raw_payload: { status: "timeout" },
     }).includes("timeout"),
   );
+  assert.ok(
+    buildMissionRemarkId({
+      status: "Cancel",
+      remarks: "Batal: [321775]",
+    }).includes("Sinyal drone terputus"),
+  );
+  assert.ok(
+    buildMissionRemarkId({
+      status: "Cancel",
+      remarks: "Batal: [321513]",
+    }).includes("batas ketinggian"),
+  );
 });
 

@@ -285,17 +285,68 @@ export function buildDeviceHealthAlerts(dock) {
  * Formats Indonesian operational reason for the "Keterangan" column when a mission
  * is RTH, Cancel, or Suspend. Preserves analyst/custom notes when present.
  */
+export const DJI_ERROR_CODES_ID = {
+  312704: "Baterai perangkat terlalu rendah (di bawah 20%), tunggu pengisian daya.",
+  314001: "Gagal mengirim misi ke Dock, coba beberapa saat lagi.",
+  314002: "Gagal mengirim misi ke Dock, coba beberapa saat lagi.",
+  314013: "Gagal mendistribusikan misi; Dock tidak dapat mengambil file rute.",
+  315050: "Error sistem Dock; restart Dock dan coba lagi.",
+  315051: "Misi gagal; restart Dock dan kirim ulang misi.",
+  315052: "Data RTK belum konvergen atau lokasi Dock belum terkalibrasi.",
+  319016: "Dock sedang menjalankan misi lain.",
+  319018: "Dock sedang mengekspor log otomatis; coba lagi setelah selesai.",
+  319019: "Dock sedang menarik log; coba lagi setelah selesai.",
+  321513: "Tinggi rute melebihi batas ketinggian maksimal drone; misi tidak dapat dijalankan.",
+  321514: "Titik awal/akhir berada di batas atau melebihi jarak maksimal penerbangan.",
+  321515: "Rute melintasi zona larangan terbang (NFZ).",
+  321516: "Ketinggian terbang drone terlalu rendah; misi dihentikan.",
+  321517: "Sensor mendeteksi halangan (obstacle); misi dihentikan demi keselamatan.",
+  321518: "Sinyal RTK lemah atau buruk.",
+  321519: "Drone mendekati batas NFZ atau jarak maksimal dan otomatis RTH.",
+  321522: "Gagal lepas landas otomatis (takeoff failed); kirim ulang misi.",
+  321523: "Motor gagal dinyalakan atau gagal lepas landas.",
+  321528: "Drone mendekati batas area terbang kustom; misi dijeda.",
+  321530: "Perencanaan lintasan gagal saat terbang; misi dijeda.",
+  321769: "Sinyal satelit/GNSS lemah; misi tidak dapat dijalankan.",
+  321770: "Mode terbang drone bermasalah; restart Dock dan coba lagi.",
+  321771: "Titik RTH (home point) belum diatur.",
+  321772: "Baterai drone di bawah 30%; tidak dapat menjalankan misi.",
+  321773: "Drone RTH otomatis karena baterai rendah selama misi.",
+  321775: "Sinyal drone terputus saat menjalankan misi; misi gagal diselesaikan.",
+  321776: "Konvergensi RTK gagal; restart Dock dan coba lagi.",
+  321777: "Drone belum dalam posisi hover; tidak dapat memulai misi.",
+  321778: "Operator mengambil alih dengan RC; misi tidak dapat dijalankan.",
+  321784: "Drone RTH otomatis akibat angin kencang.",
+  322281: "Pengguna keluar dari rute misi.",
+  322282: "Misi dihentikan karena kendali diambil alih pengguna cloud atau RC.",
+  514120: "Koneksi antara Dock dan drone terputus.",
+  514134: "Curah hujan terlalu tinggi; Dock tidak dapat menjalankan misi.",
+};
+
+export function formatDjiErrorId(code, message = "") {
+  const num = Number(code);
+  const msg = String(message || "").trim();
+  const known = Number.isFinite(num) ? DJI_ERROR_CODES_ID[num] : "";
+  if (known) return `[${num}] ${known}`;
+  if (msg) return `[${code}] ${msg}`;
+  return `[${code}]`;
+}
+
 export function buildMissionRemarkId(mission = {}) {
   const status = String(mission.status || "");
   const rawRemark = String(mission.remarks || "").trim();
   const isGenericFh2 = /^FH2 Task:/i.test(rawRemark);
+  const bareCodeMatch = rawRemark.match(/^(Batal|RTH|Ditunda|Hold):\s*\[(\d+)\]$/i);
+  if (bareCodeMatch) {
+    const [, prefix, code] = bareCodeMatch;
+    return `${prefix}: ${formatDjiErrorId(code)}`;
+  }
+
   const rawStatus = mission.raw_payload?.status;
   const rawStr = typeof rawStatus === "string" ? rawStatus.trim().toLowerCase() : "";
   const excs = Array.isArray(mission.raw_payload?.exceptions) ? mission.raw_payload.exceptions : [];
   const firstExc = excs[0];
-  const excText = firstExc
-    ? `[${firstExc.code ?? "ERR"}] ${String(firstExc.message ?? "").trim()}`.trim()
-    : "";
+  const excText = firstExc ? formatDjiErrorId(firstExc.code ?? "ERR", firstExc.message) : "";
   const rawReason = String(excText || mission.raw_payload?.reason || mission.raw_payload?.error_message || "").trim();
 
   if (rawRemark && !isGenericFh2) return rawRemark;
