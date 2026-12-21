@@ -15,6 +15,55 @@ async function resolveBaseUrl(token: string, configured?: string) {
   return null;
 }
 
+function classifyMissionCode(routeCode = "", taskName = "") {
+  const rxSc = /(^|[^A-Z0-9])SC([0-9_-]|$)/;
+  const rxFp = /(^|[^A-Z0-9])FP([0-9_-]|$)/;
+  const r = routeCode.toUpperCase();
+  const n = taskName.toUpperCase();
+  if (rxSc.test(r) || rxSc.test(n)) return "SECURITY_PATROL";
+  if (rxFp.test(r) || rxFp.test(n)) return "FIRE_PATROL";
+  return "AD_HOC";
+}
+
+function mapFh2TaskStatus(status: unknown): "Selesai" | "RTH" | "Hold" | "Suspend" | "Cancel" {
+  const n = Number(status);
+  if (n === 5) return "Selesai";
+  if (n === 8) return "RTH";
+  if (n === 6) return "Suspend";
+  if (n === 1 || n === 4) return "Cancel";
+  return "Hold"; // 0 waiting, 2 executing, 3 paused, 9 preparing
+}
+
+function mapTargetType(targetType: unknown): "HOTSPOT" | "VEHICLE" | "BOAT" | "HUMAN" | "OTHER" {
+  const n = Number(targetType);
+  if (n === 0) return "HUMAN";
+  if (n === 1) return "VEHICLE";
+  if (n === 2) return "BOAT";
+  if (n === 3) return "HOTSPOT";
+  return "OTHER";
+}
+
+function toWibDateAndTime(value: string | number | null | undefined) {
+  if (!value) return { date: null, time: null, iso: null };
+  const dt = new Date(value);
+  if (Number.isNaN(dt.getTime())) return { date: null, time: null, iso: null };
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(dt);
+  const g = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+  return {
+    date: `${g("year")}-${g("month")}-${g("day")}`,
+    time: `${g("hour")}:${g("minute")}`,
+    iso: dt.toISOString(),
+  };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS_HEADERS });
   if (req.method !== "POST") return jsonResponse({ error: "Method not allowed" }, 405);
@@ -30,6 +79,8 @@ Deno.serve(async (req) => {
   const supabase = createClient(supabaseUrl, serviceRoleKey);
   const startedAt = new Date().toISOString();
   let processed = 0;
+  let missionsSynced = 0;
+  let alertsSynced = 0;
   const warnings: string[] = [];
 
   try {
@@ -209,6 +260,7 @@ Deno.serve(async (req) => {
       }
 
       // Confirmed live: GET /openapi/v2.0/wayline returns { list: [{ id, name, ... }] }
+      const waylineMap = new Map<string, string>();
       if (isDock3 && dockRow?.id) {
         const wlRes = await fh2Request(baseUrl, "/openapi/v2.0/wayline?page=1&page_size=100", {
           token: fh2Token,
@@ -219,12 +271,8 @@ Deno.serve(async (req) => {
             const wlId = String(wl.id ?? "");
             const wlName = String(wl.name ?? wlId);
             if (!wlId) continue;
-            const upper = wlName.toUpperCase();
-            const fungsi = /(^|[^A-Z0-9])SC([0-9_-]|$)/.test(upper)
-              ? "SECURITY_PATROL"
-              : /(^|[^A-Z0-9])FP([0-9_-]|$)/.test(upper)
-                ? "FIRE_PATROL"
-                : "AD_HOC";
+            waylineMap.set(wlId, wlName);
+            const fungsi = classifyMissionCode(wlName, wlName);
             await supabase.from("flight_routes").upsert(
               {
                 dock_id: dockRow.id,
@@ -239,19 +287,145 @@ Deno.serve(async (req) => {
           }
         }
       }
+
+      // Official Apifox spec: GET /openapi/v2.0/workspaces/{workspace_id}/flight-tasks/recent?sn[]={dockSn}
+      const syncDockSn = pairEntry
+        ? String(((pairEntry.gateway as Record<string, unknown> | undefined) ?? pairEntry).sn ?? pairEntry.gateway_sn ?? "")
+        : "";
+      if (isDock3 && dockRow?.id && syncDockSn) {
+        const recentPath = `/openapi/v2.0/workspaces/${encodeURIComponent(uuid)}/flight-tasks/recent?sn[]=${encodeURIComponent(syncDockSn)}`;
+        const recRes = await fh2Request(baseUrl, recentPath, { token: fh2Token, projectUuid: uuid });
+        if (!recRes.ok) {
+          warnings.push(`Recent tasks ${projectName}: (${recRes.code}) ${recRes.message}`);
+        } else {
+          const recentList: Array<Record<string, unknown>> = Array.isArray(recRes.data?.list) ? recRes.data.list : [];
+          const taskUuids = recentList.map((t) => String(t.uuid ?? "")).filter(Boolean);
+
+          // Enrich with batch details (completed_at, begin_at, end_at, status=5 success).
+          let detailedTasks: Array<Record<string, unknown>> = recentList;
+          if (taskUuids.length > 0) {
+            const qs = taskUuids.map((id) => `task_uuids=${encodeURIComponent(id)}`).join("&");
+            const batchPath = `/openapi/v2.0/workspaces/${encodeURIComponent(uuid)}/flight-tasks/batch?${qs}`;
+            const batchRes = await fh2Request(baseUrl, batchPath, { token: fh2Token, projectUuid: uuid });
+            if (batchRes.ok && Array.isArray(batchRes.data?.list) && batchRes.data.list.length > 0) {
+              detailedTasks = batchRes.data.list as Array<Record<string, unknown>>;
+            }
+          }
+
+          for (const task of detailedTasks) {
+            const taskUuid = String(task.uuid ?? "");
+            if (!taskUuid) continue;
+            const taskName = String(task.name ?? taskUuid);
+            const waylineUuid = task.wayline_uuid ? String(task.wayline_uuid) : "";
+            const routeCode = waylineMap.get(waylineUuid) ?? taskName;
+            const startObj = toWibDateAndTime((task.run_at ?? task.begin_at ?? nowIso) as string);
+            const endObj = toWibDateAndTime((task.completed_at ?? task.end_at ?? null) as string | null);
+
+            let durationMin: number | null = null;
+            if (startObj.iso && endObj.iso) {
+              const diffMin = (new Date(endObj.iso).getTime() - new Date(startObj.iso).getTime()) / 60000;
+              if (diffMin >= 0 && diffMin <= 600) durationMin = Math.round(diffMin * 10) / 10;
+            }
+
+            const { error: msnErr } = await supabase.from("flight_missions").upsert(
+              {
+                mission_id: taskUuid,
+                fh2_task_uuid: taskUuid,
+                dock_id: dockRow.id,
+                mission_date: startObj.date ?? nowIso.slice(0, 10),
+                start_time: startObj.time,
+                end_time: endObj.time,
+                started_at: startObj.iso,
+                ended_at: endObj.iso,
+                duration_min: durationMin,
+                route_code: routeCode,
+                fungsi: classifyMissionCode(routeCode, taskName),
+                status: mapFh2TaskStatus(task.status),
+                remarks: `FH2 Task: ${taskName}`,
+                source: "FH2_API",
+                raw_payload: task,
+                updated_at: nowIso,
+              },
+              { onConflict: "mission_id" },
+            );
+            if (msnErr) {
+              warnings.push(`Upsert mission ${taskUuid}: ${msnErr.message}`);
+            } else {
+              missionsSynced++;
+            }
+          }
+
+          // Official Apifox spec: GET /openapi/v2.0/ai-alert-record?flight_id=uuid1,uuid2
+          if (taskUuids.length > 0) {
+            const alertPath = `/openapi/v2.0/ai-alert-record?flight_id=${encodeURIComponent(taskUuids.join(","))}&page=1&page_size=50`;
+            const alRes = await fh2Request(baseUrl, alertPath, { token: fh2Token, projectUuid: uuid });
+            if (!alRes.ok) {
+              warnings.push(`AI alerts ${projectName}: (${alRes.code}) ${alRes.message}`);
+            } else {
+              const grouped = (alRes.data?.data as Record<string, Array<Record<string, unknown>>> | undefined) ?? {};
+              for (const [flightId, records] of Object.entries(grouped)) {
+                if (!Array.isArray(records)) continue;
+                for (const rec of records) {
+                  const alertUuid = String(rec.alert_uuid ?? "");
+                  if (!alertUuid) continue;
+                  const info = Array.isArray(rec.target_alert_infos) ? (rec.target_alert_infos[0] as Record<string, unknown> | undefined) : undefined;
+                  const objType = mapTargetType(info?.target_type);
+                  const loc = rec.location as Record<string, unknown> | undefined;
+                  const ts = typeof rec.timestamp === "number" ? new Date(rec.timestamp).toISOString() : nowIso;
+                  const { error: detErr } = await supabase.from("ai_detections").upsert(
+                    {
+                      detection_id: alertUuid,
+                      fh2_event_id: alertUuid,
+                      dock_id: dockRow.id,
+                      mission_id: flightId || null,
+                      detected_at: ts,
+                      patrol_type: objType === "HOTSPOT" ? "FIRE_PATROL" : "SECURITY_PATROL",
+                      warning_type: info?.label ? String(info.label) : "DJI FlightHub 2 AI",
+                      trigger_condition: rec.reason ? String(rec.reason) : null,
+                      object_type: objType,
+                      confidence: typeof info?.target_value === "number" ? info.target_value : null,
+                      lat: typeof loc?.latitude === "number" ? loc.latitude : null,
+                      lon: typeof loc?.longitude === "number" ? loc.longitude : null,
+                      altitude_m: typeof loc?.altitude === "number" ? loc.altitude : null,
+                      photo_vis_url: rec.thumbnail_url ? String(rec.thumbnail_url) : null,
+                      raw_payload: rec,
+                    },
+                    { onConflict: "detection_id" },
+                  );
+                  if (detErr) {
+                    warnings.push(`Upsert alert ${alertUuid}: ${detErr.message}`);
+                  } else {
+                    alertsSynced++;
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
 
     await supabase.from("fh2_sync_runs").insert({
       source: "OPENAPI_SYNC",
       status: warnings.length ? "PARTIAL" : "OK",
-      records_processed: processed,
-      message: warnings.length ? warnings.slice(0, 5).join("; ") : `Synced ${projects.length} projects from ${baseUrl}`,
-      details: { baseUrl, projectCount: projects.length, warningCount: warnings.length },
+      records_processed: processed + missionsSynced + alertsSynced,
+      message: warnings.length
+        ? warnings.slice(0, 5).join("; ")
+        : `Synced ${projects.length} projects, ${missionsSynced} missions, ${alertsSynced} AI alerts from ${baseUrl}`,
+      details: { baseUrl, projectCount: projects.length, missionsSynced, alertsSynced, warningCount: warnings.length },
       started_at: startedAt,
       finished_at: new Date().toISOString(),
     });
 
-    return jsonResponse({ ok: true, baseUrl, projects: projects.length, processed, warnings });
+    return jsonResponse({
+      ok: true,
+      baseUrl,
+      projects: projects.length,
+      processed,
+      missionsSynced,
+      alertsSynced,
+      warnings,
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     await supabase.from("fh2_sync_runs").insert({

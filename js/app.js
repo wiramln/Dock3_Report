@@ -1047,6 +1047,17 @@ async function refreshLiveIfAuthed() {
     state.session = session;
     state.profile = profile;
     if (session) {
+      if (!state.liveMode && state.date === "2026-12-16") {
+        const wibToday = new Intl.DateTimeFormat("en-CA", {
+          timeZone: "Asia/Jakarta",
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+        }).format(new Date());
+        state.date = wibToday;
+        const filterDateEl = document.getElementById("filter-date");
+        if (filterDateEl) filterDateEl.value = wibToday;
+      }
       const { start, end } = getPeriodRange();
       const live = await loadLiveDataset(start, end);
       state.docks = live.docks;
@@ -1264,7 +1275,11 @@ function wireEvents() {
       const out = await triggerFh2Sync();
       const warnCount = Array.isArray(out?.warnings) ? out.warnings.length : 0;
       const warnMsg = warnCount ? ` | Peringatan (${warnCount}): ${out.warnings.slice(0, 2).join("; ")}` : "";
-      showFeedback("sync-feedback", `Sinkronisasi selesai: ${out?.projects ?? 0} project diproses.${warnMsg}`, warnCount > 0);
+      showFeedback(
+        "sync-feedback",
+        `Sinkronisasi selesai: ${out?.projects ?? 0} project, ${out?.missionsSynced ?? 0} misi, ${out?.alertsSynced ?? 0} deteksi AI.${warnMsg}`,
+        warnCount > 0,
+      );
       await refreshLiveIfAuthed();
       populateSelects();
       renderAll();
