@@ -643,8 +643,30 @@ function renderReports(docks, complianceMap, metrics, analysis) {
           </table>
         </div>`;
       }
-      return stationEntries.map(([stId, msns]) => `
-        <div style="margin-bottom:14px;">
+      return stationEntries.map(([stId, msns]) => {
+        const dObj = docks.find((d) => (d.station_id || d.fh2_project_name || d.site_code) === stId)
+          || state.docks.find((d) => (d.station_id || d.fh2_project_name || d.site_code) === stId);
+        const stDocks = dObj ? [dObj] : [];
+        const stCmap = dObj ? new Map([[dObj.id, complianceMap.get(dObj.id) || computeComplianceByDock([dObj]).get(dObj.id)]]) : new Map();
+        const stMetrics = dObj ? buildMetricsPayload(stDocks, stCmap, {
+          scope: "unit",
+          horizon: "daily",
+          unitLabel: `Station ID ${stId}`,
+        }) : null;
+        const stAnalysis = stMetrics ? buildRuleBasedAnalysis(stMetrics) : null;
+        const stFindings = (stAnalysis?.key_findings_json || []).map((f) => `<li>${escapeHtml(f)}</li>`).join("");
+        const stActions = (stAnalysis?.action_items_json || []).map((a) => `<li>${escapeHtml(a)}</li>`).join("");
+        const stAiHtml = stAnalysis ? `
+          <div class="ai-box" style="margin-top:8px;">
+            <div class="ai-box-meta">Summary Harian | Station ID: ${escapeHtml(stId)}</div>
+            <p style="margin:4px 0 8px;">${escapeHtml(stAnalysis.what_happened)}</p>
+            <div class="ai-cols">
+              <div><strong>Temuan Utama</strong><ul>${stFindings}</ul></div>
+              <div><strong>Tindak Lanjut</strong><ul>${stActions}</ul></div>
+            </div>
+          </div>` : "";
+        return `
+        <div style="margin-bottom:20px;">
           <h3 style="margin:6px 0 8px;font-size:14px;">Station ID: ${escapeHtml(stId)} <span class="text-muted" style="font-weight:400;">(${msns.length} misi)</span></h3>
           <div class="table-wrap">
             <table class="kpn-table">
@@ -690,8 +712,9 @@ function renderReports(docks, complianceMap, metrics, analysis) {
               </tbody>
             </table>
           </div>
-        </div>
-      `).join("");
+          ${stAiHtml}
+        </div>`;
+      }).join("");
     })()}
 
     <div>

@@ -277,29 +277,29 @@ test("getMissionDisplayStatus distinguishes Terjadwal, Persiapan, Berjalan, Hold
   assert.equal(getMissionDisplayStatus({ status: "Cancel", raw_payload: { status: 4 } }), "Batal");
   assert.equal(getMissionDisplayStatus({ status: "Selesai", raw_payload: { status: 5 } }), "Selesai");
   assert.equal(getMissionDisplayStatus({ status: "RTH", raw_payload: { status: 8 } }), "RTH");
-  assert.ok(
-    buildMissionRemarkId({
-      status: "RTH",
-      raw_payload: { status: "partially_done", exceptions: [{ code: 219105, message: "Angin tinggi" }] },
-    }).includes("219105"),
-  );
+  const excRemark = buildMissionRemarkId({
+    status: "RTH",
+    raw_payload: { status: "partially_done", exceptions: [{ code: 219105, message: "Angin tinggi" }] },
+  });
+  assert.ok(excRemark.includes("Angin tinggi"));
+  assert.ok(!excRemark.includes("219105"));
   assert.ok(
     buildMissionRemarkId({
       status: "Cancel",
       raw_payload: { status: "timeout" },
     }).includes("timeout"),
   );
-  assert.ok(
-    buildMissionRemarkId({
-      status: "Cancel",
-      remarks: "Batal: [321775]",
-    }).includes("Sinyal drone terputus"),
-  );
-  assert.ok(
-    buildMissionRemarkId({
-      status: "Cancel",
-      remarks: "Batal: [321513]",
-    }).includes("batas ketinggian"),
-  );
+  const r321775 = buildMissionRemarkId({
+    status: "Cancel",
+    remarks: "Batal: [321775]",
+  });
+  assert.ok(r321775.includes("Sinyal drone terputus"));
+  assert.ok(!r321775.includes("321775"));
+  const r321513 = buildMissionRemarkId({
+    status: "Cancel",
+    remarks: "Batal: [321513]",
+  });
+  assert.ok(r321513.includes("batas ketinggian"));
+  assert.ok(!r321513.includes("321513"));
 });
 

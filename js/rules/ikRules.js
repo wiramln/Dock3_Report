@@ -327,19 +327,19 @@ export function formatDjiErrorId(code, message = "") {
   const num = Number(code);
   const msg = String(message || "").trim();
   const known = Number.isFinite(num) ? DJI_ERROR_CODES_ID[num] : "";
-  if (known) return `[${num}] ${known}`;
-  if (msg) return `[${code}] ${msg}`;
-  return `[${code}]`;
+  if (known) return known;
+  if (msg) return msg;
+  return "Kendala teknis FlightHub 2.";
 }
 
 export function buildMissionRemarkId(mission = {}) {
   const status = String(mission.status || "");
   const rawRemark = String(mission.remarks || "").trim();
   const isGenericFh2 = /^FH2 Task:/i.test(rawRemark);
-  const bareCodeMatch = rawRemark.match(/^(Batal|RTH|Ditunda|Hold):\s*\[(\d+)\]$/i);
+  const bareCodeMatch = rawRemark.match(/^(Batal|RTH|Ditunda|Hold):\s*\[(\d+)\]\s*(.*)$/i);
   if (bareCodeMatch) {
-    const [, prefix, code] = bareCodeMatch;
-    return `${prefix}: ${formatDjiErrorId(code)}`;
+    const [, prefix, code, rest] = bareCodeMatch;
+    return `${prefix}: ${formatDjiErrorId(code, rest)}`;
   }
 
   const rawStatus = mission.raw_payload?.status;
