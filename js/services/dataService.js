@@ -32,7 +32,7 @@ export async function signOut() {
 }
 
 export async function loadLiveDataset(periodStart, periodEnd) {
-  const [docksRes, missionsRes, detRes, inpRes, mntRes, incRes, auditRes, syncRes] = await Promise.all([
+  const [docksRes, missionsRes, detRes, inpRes, mntRes, incRes, auditRes, syncRes, regionHeadsRes, aiReportsRes] = await Promise.all([
     supabase.from("docks").select("*").neq("operational_status", "INACTIVE").order("site_code", { ascending: true }),
     supabase.from("flight_missions").select("*").gte("mission_date", periodStart).lte("mission_date", periodEnd).order("mission_date", { ascending: false }),
     supabase.from("ai_detections").select("*").gte("detected_at", `${periodStart}T00:00:00Z`).lte("detected_at", `${periodEnd}T23:59:59Z`).order("detected_at", { ascending: false }),
@@ -41,6 +41,8 @@ export async function loadLiveDataset(periodStart, periodEnd) {
     supabase.from("incidents_error_events").select("*").order("occurred_at", { ascending: false }).limit(100),
     supabase.from("audit_logs").select("*").order("created_at", { ascending: false }).limit(50),
     supabase.from("fh2_sync_runs").select("*").order("started_at", { ascending: false }).limit(30),
+    supabase.from("region_heads").select("*").order("region", { ascending: true }),
+    supabase.from("ai_analysis_reports").select("*").order("generated_at", { ascending: false }).limit(30),
   ]);
 
   if (docksRes.error) {
@@ -56,6 +58,8 @@ export async function loadLiveDataset(periodStart, periodEnd) {
     incidents: incRes.data || [],
     auditLogs: auditRes.data || [],
     syncRuns: syncRes.data || [],
+    regionHeads: regionHeadsRes.data || [],
+    aiReports: aiReportsRes.data || [],
   };
 }
 
@@ -63,6 +67,22 @@ export async function upsertDailyInput(payload) {
   const { error } = await supabase
     .from("daily_analyst_inputs")
     .upsert(payload, { onConflict: "dock_id,report_date" });
+  if (error) throw error;
+}
+
+export async function saveActivityNoteAndReason(dockId, reportDate, { activity_note, activity_reason }) {
+  const { error } = await supabase
+    .from("daily_analyst_inputs")
+    .upsert(
+      {
+        dock_id: dockId,
+        report_date: reportDate,
+        activity_note: activity_note ?? null,
+        activity_reason: activity_reason ?? null,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "dock_id,report_date" },
+    );
   if (error) throw error;
 }
 
@@ -86,10 +106,48 @@ export async function updateDockMetadata(dockId, patch) {
   if (error) throw error;
 }
 
+export async function upsertRegionHead(region, { head_name, head_email, cc_emails }) {
+  const { error } = await supabase
+    .from("region_heads")
+    .upsert(
+      {
+        region,
+        head_name: head_name || "",
+        head_email: head_email || "",
+        cc_emails: cc_emails || "",
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "region" },
+    );
+  if (error) throw error;
+}
+
 export async function triggerFh2Sync() {
   if (!supabase) throw new Error("Supabase belum siap.");
   const { data, error } = await supabase.functions.invoke("fh2-sync", { method: "POST" });
   if (error) throw error;
+  return data;
+}
+
+export async function saveAiAnalysisReport(payload) {
+  if (!supabase) return null;
+  const { data, error } = await supabase
+    .from("ai_analysis_reports")
+    .insert({
+      horizon: payload.horizon,
+      dock_id: payload.dock_id || null,
+      period_start: payload.period_start,
+      period_end: payload.period_end,
+      engine: payload.engine || "RULE_BASED_FALLBACK",
+      what_happened: payload.what_happened,
+      key_findings_json: payload.key_findings_json || [],
+      action_items_json: payload.action_items_json || [],
+      compliance_note: payload.compliance_note || "",
+      generated_at: new Date().toISOString(),
+    })
+    .select("*")
+    .maybeSingle();
+  if (error) return null;
   return data;
 }
 
@@ -105,11 +163,11 @@ export async function generateAiAnalysis(metrics, useLive) {
         body: metrics,
       });
       if (!error && data?.analysis?.what_happened) {
-        return data.analysis;
+        return { ...data.analysis, generated_at: new Date().toISOString() };
       }
     } catch {
       // Fallback below when Edge Function is not yet deployed or LLM secret is unset.
     }
   }
-  return buildRuleBasedAnalysis(metrics);
+  return { ...buildRuleBasedAnalysis(metrics), generated_at: new Date().toISOString() };
 }

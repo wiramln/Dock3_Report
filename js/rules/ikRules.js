@@ -197,23 +197,87 @@ export function buildRuleBasedAnalysis(metrics) {
     findings.push(`Jam terbang kumulatif mencapai ${metrics.maxFlightHours}/${MAINTENANCE_LIMITS.basicHours} jam menuju servis Basic 6 bulan.`);
     actions.push("Koordinasikan jadwal lockout bersama GIS HO dan Maintenance Engineer untuk servis Basic.");
   }
-  if (!findings.length) {
-    findings.push("Seluruh indikator kepatuhan, baterai, dan keselamatan berada dalam batas normal IK Rev 03.");
-    actions.push("Pertahankan konsistensi jadwal patroli harian dan lanjutkan pemantauan konektivitas Starlink serta siklus baterai.");
+  if (Array.isArray(metrics.deviceAlerts) && metrics.deviceAlerts.length > 0) {
+    findings.push(`Terdapat ${metrics.deviceAlerts.length} peringatan status perangkat (Dock/Drone/Relay tidak aktif).`);
+    actions.push("Tindak lanjuti perangkat tidak aktif: " + metrics.deviceAlerts.slice(0, 3).map((a) => `${a.site} (${a.device})`).join(", ") + ".");
   }
+  if (!findings.length) {
+    findings.push("Seluruh indikator kepatuhan, baterai, perangkat, dan keselamatan berada dalam batas normal.");
+    actions.push("Pertahankan konsistensi jadwal patroli harian dan lanjutkan pemantauan konektivitas Starlink, relay, serta siklus baterai.");
+  }
+
+  const scopeLabel = metrics.scope === "overall"
+    ? "Summary Operasional Keseluruhan"
+    : metrics.scope === "region"
+      ? `Region ${metrics.unitLabel}`
+      : metrics.unitLabel;
 
   const complianceNote =
     deficit === 0 && metrics.batteryViolations === 0
-      ? `Patuh: batas minimum ${metrics.targetMinFlights} penerbangan terpenuhi tanpa pelanggaran baterai (skor evaluasi: ${metrics.avgScorePct ?? "-"}%).`
-      : `Perlu perhatian: kekurangan ${deficit} misi dan ${metrics.batteryViolations} pelanggaran baterai (skor evaluasi: ${metrics.avgScorePct ?? "-"}%).`;
+      ? `${scopeLabel}: batas minimum ${metrics.targetMinFlights} penerbangan terpenuhi tanpa pelanggaran baterai (skor evaluasi: ${metrics.avgScorePct ?? "-"}%).`
+      : `${scopeLabel}: perlu perhatian dengan kekurangan ${deficit} misi dan ${metrics.batteryViolations} pelanggaran baterai (skor evaluasi: ${metrics.avgScorePct ?? "-"}%).`;
 
   return {
     engine: "RULE_BASED_FALLBACK",
+    scope: metrics.scope || "unit",
     what_happened: whatHappened,
     key_findings_json: findings,
     action_items_json: actions,
     compliance_note: complianceNote,
   };
+}
+
+/**
+ * Computes active days from an activation date or returns explicit manual override when provided.
+ */
+export function computeActiveDays(activatedAt, overrideDays = null, referenceDate = null) {
+  if (typeof overrideDays === "number" && Number.isFinite(overrideDays) && overrideDays >= 0) {
+    return Math.round(overrideDays);
+  }
+  if (!activatedAt) return null;
+  const start = new Date(`${String(activatedAt).slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(start.getTime())) return null;
+  const ref = referenceDate ? new Date(`${String(referenceDate).slice(0, 10)}T00:00:00Z`) : new Date();
+  if (Number.isNaN(ref.getTime())) return null;
+  const diff = Math.floor((ref.getTime() - start.getTime()) / 86400000);
+  return Math.max(0, diff);
+}
+
+/**
+ * Returns warning entries whenever a Dock, Drone, or Relay is marked inactive.
+ */
+export function buildDeviceHealthAlerts(dock) {
+  if (!dock) return [];
+  const site = dock.site_code || dock.fh2_project_name || "Unit";
+  const alerts = [];
+  if (dock.dock_active_status === "TIDAK_AKTIF" || (dock.dock_active_status == null && dock.operational_status === "OFFLINE")) {
+    alerts.push({
+      dock_id: dock.id,
+      site,
+      device: "Dock",
+      status: "TIDAK_AKTIF",
+      note: dock.dock_active_note || "Dock tidak aktif / offline.",
+    });
+  }
+  if (dock.drone_active_status === "TIDAK_AKTIF") {
+    alerts.push({
+      dock_id: dock.id,
+      site,
+      device: "Drone",
+      status: "TIDAK_AKTIF",
+      note: dock.drone_active_note || "Drone tidak aktif atau link terputus.",
+    });
+  }
+  if (dock.relay_present !== false && dock.relay_active_status === "TIDAK_AKTIF") {
+    alerts.push({
+      dock_id: dock.id,
+      site,
+      device: "Relay",
+      status: "TIDAK_AKTIF",
+      note: dock.relay_active_note || "Relay O4 tidak aktif / perlu pengecekan.",
+    });
+  }
+  return alerts;
 }
 
 export function getHorizonDays(horizon) {

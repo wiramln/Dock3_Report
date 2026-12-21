@@ -7,10 +7,13 @@ import {
   classifyMissionCode,
   evaluateDailyCompliance,
   buildRuleBasedAnalysis,
+  computeActiveDays,
+  buildDeviceHealthAlerts,
   getHorizonDays,
 } from "./rules/ikRules.js";
 import {
   SAMPLE_DOCKS,
+  SAMPLE_REGION_HEADS,
   SAMPLE_MISSIONS,
   SAMPLE_DETECTIONS,
   SAMPLE_INPUTS,
@@ -24,22 +27,30 @@ import {
   signOut,
   loadLiveDataset,
   upsertDailyInput,
+  saveActivityNoteAndReason,
   insertMission,
   insertMaintenanceLog,
   updateDockMetadata,
+  upsertRegionHead,
   triggerFh2Sync,
+  saveAiAnalysisReport,
   generateAiAnalysis,
 } from "./services/dataService.js";
-import { aggregateWeeklyRows, buildWhatsAppLapsit, exportRowsToCsv } from "./services/reportEngine.js";
+import {
+  aggregateWeeklyRows,
+  buildRegionHeadEmail,
+  buildWhatsAppLapsit,
+  exportRowsToCsv,
+} from "./services/reportEngine.js";
 import { renderFlightsBarChart, renderTelemetrySvg } from "./components/charts.js";
 
 const VIEW_META = {
   overview: { title: "Ringkasan & Evaluasi", sub: "Analisis operasional, kepatuhan min. 3 penerbangan/hari, dan status DJI Dock 3." },
   inputs: { title: "Input Harian Tim", sub: "Input FDR harian, Confirmed Cases, checklist, alasan kekurangan, remarks, dan log misi pelengkap." },
-  compliance: { title: "Kepatuhan Unit DJI Dock 3", sub: "Evaluasi Harian, Mingguan, dan Bulanan: Status Baku IK Rev 03 dan Skor 0-100%." },
-  maintenance: { title: "Maintenance, Status & HMS", sub: "Proyeksi baterai 400 cycle, Basic 500 jam, Advanced 1.000 siklus, telemetri, dan error code DJI." },
-  reports: { title: "Report Studio", sub: "Paket Laporan Harian PDF (termasuk Peta 11 km & Detection ID), Laporan Mingguan/Bulanan, dan Lapsit WhatsApp." },
-  admin: { title: "Master Dock, Sync & Audit", sub: "Sinkronisasi otomatis dari project FlightHub 2 Public Cloud dan tata kelola metadata unit." },
+  compliance: { title: "Kepatuhan Unit DJI Dock 3", sub: "Evaluasi Harian, Mingguan, dan Bulanan: Catatan Kegiatan, Alasan / Keterangan, dan Skor 0-100%." },
+  maintenance: { title: "Maintenance, Status & HMS", sub: "Catatan Device Maintenance FH2, cycle baterai, jam terbang, hari aktif Dock/Drone, dan status aktif Dock/Drone/Relay." },
+  reports: { title: "Report Studio", sub: "Paket Laporan Harian PDF, Laporan Mingguan/Bulanan, Email Region Head, Summary AI Keseluruhan, dan Lapsit WhatsApp." },
+  admin: { title: "Master Dock, Sync & Audit", sub: "Sinkronisasi FlightHub 2 Public Cloud, referensi AirData MQTT, dan tata kelola metadata unit." },
 };
 
 const state = {
@@ -49,10 +60,13 @@ const state = {
   region: "ALL",
   dockId: "ALL",
   reportTab: "daily-pkg",
+  aiSummaryHorizon: "daily",
+  emailRegion: "Region 1 THIP Sumatera",
   liveMode: false,
   session: null,
   profile: null,
   docks: structuredClone(SAMPLE_DOCKS),
+  regionHeads: structuredClone(SAMPLE_REGION_HEADS),
   missions: structuredClone(SAMPLE_MISSIONS),
   detections: structuredClone(SAMPLE_DETECTIONS),
   inputs: structuredClone(SAMPLE_INPUTS),
@@ -60,7 +74,11 @@ const state = {
   incidents: structuredClone(SAMPLE_INCIDENTS),
   auditLogs: [],
   syncRuns: [],
+  aiReports: [],
   cachedAnalysis: null,
+  cachedOverallSummaries: { daily: null, weekly: null, monthly: null },
+  cachedRegionEmailAnalysis: {},
+  lastEmailPackage: null,
   leafletMap: null,
 };
 
@@ -116,8 +134,16 @@ function computeComplianceByDock(docks) {
   return map;
 }
 
-function buildMetricsPayload(docks, complianceMap) {
-  const { start, end, days } = getPeriodRange();
+function buildMetricsPayload(docks, complianceMap, overrides = {}) {
+  const { start, end, days } = overrides.horizon
+    ? (() => {
+      const hDays = getHorizonDays(overrides.horizon);
+      const dt = new Date(`${state.date}T00:00:00Z`);
+      dt.setUTCDate(dt.getUTCDate() - (hDays - 1));
+      return { start: dt.toISOString().slice(0, 10), end: state.date, days: hDays };
+    })()
+    : getPeriodRange();
+
   const dockIds = new Set(docks.map((d) => d.id));
   const msns = state.missions.filter((m) => dockIds.has(m.dock_id) && m.status !== "Suspend");
   const dets = state.detections.filter((x) => dockIds.has(x.dock_id));
@@ -147,13 +173,15 @@ function buildMetricsPayload(docks, complianceMap) {
   const maxWindMs = Math.max(0, ...msns.map((m) => m.max_wind_ms || 0), ...docks.map((d) => d.last_wind_ms || 0));
   const maxBatteryCycles = Math.max(0, ...docks.map((d) => d.current_battery_cycles || 0));
   const maxFlightHours = Math.max(0, ...docks.map((d) => d.total_flight_hours || 0));
+  const deviceAlerts = docks.flatMap((d) => buildDeviceHealthAlerts(d));
 
   return {
-    horizon: state.horizon,
+    scope: overrides.scope || (state.dockId === "ALL" ? "overall" : "unit"),
+    horizon: overrides.horizon || state.horizon,
     periodStart: start,
     periodEnd: end,
-    dockId: state.dockId === "ALL" ? null : state.dockId,
-    unitLabel: state.dockId === "ALL" ? `${docks.length} unit DJI Dock 3` : `Unit ${docks[0]?.site_code || docks[0]?.fh2_project_name}`,
+    dockId: overrides.scope === "overall" ? null : (state.dockId === "ALL" ? null : state.dockId),
+    unitLabel: overrides.unitLabel || (state.dockId === "ALL" ? `${docks.length} unit DJI Dock 3` : `Unit ${docks[0]?.site_code || docks[0]?.fh2_project_name}`),
     days,
     unitCount: docks.length,
     targetMinFlights,
@@ -175,6 +203,7 @@ function buildMetricsPayload(docks, complianceMap) {
     maxBatteryCycles,
     maxFlightHours,
     avgScorePct,
+    deviceAlerts,
   };
 }
 
@@ -204,6 +233,65 @@ function renderAiBox(el, analysis) {
   `;
 }
 
+function renderOverallAiBox(el, contextPrefix) {
+  if (!el) return;
+  const h = state.aiSummaryHorizon;
+  const allDocks = state.docks;
+  const cmap = computeComplianceByDock(allDocks);
+  const overallMetrics = buildMetricsPayload(allDocks, cmap, {
+    scope: "overall",
+    horizon: h,
+    unitLabel: `Keseluruhan Operasional (${allDocks.length} unit DJI Dock 3)`,
+  });
+  const saved = state.cachedOverallSummaries[h]
+    || state.aiReports.find((r) => r.horizon === h && !r.dock_id)
+    || null;
+  const summary = saved || buildRuleBasedAnalysis(overallMetrics);
+  const engineLabel =
+    summary.engine === "LLM_GEMINI" ? "AI Gemini" :
+    summary.engine === "LLM_OPENAI" ? "AI OpenAI" :
+    "Rule-Based Fallback";
+  const genTime = summary.generated_at ? String(summary.generated_at).slice(0, 16).replace("T", " ") : "Siap di-generate";
+  const findings = (summary.key_findings_json || []).map((f) => `<li>${escapeHtml(f)}</li>`).join("");
+  const actions = (summary.action_items_json || []).map((a) => `<li>${escapeHtml(a)}</li>`).join("");
+  el.innerHTML = `
+    <div class="ai-header-bar">
+      <div>
+        <div class="ai-box-meta" style="margin-bottom:2px;">Summary Operasional Keseluruhan (${escapeHtml(engineLabel)}) | ${escapeHtml(genTime)}</div>
+        <h3 style="margin:0;">Ringkasan ${escapeHtml(h === "daily" ? "Harian" : h === "weekly" ? "Mingguan" : "Bulanan")} Seluruh Armada</h3>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
+        <div class="ai-horizon-tabs" role="group" aria-label="Horizon summary keseluruhan">
+          <button type="button" class="chip-btn js-overall-ai-tab" data-h="daily" aria-pressed="${h === "daily"}">Harian</button>
+          <button type="button" class="chip-btn js-overall-ai-tab" data-h="weekly" aria-pressed="${h === "weekly"}">Mingguan</button>
+          <button type="button" class="chip-btn js-overall-ai-tab" data-h="monthly" aria-pressed="${h === "monthly"}">Bulanan</button>
+        </div>
+        <button type="button" class="btn btn-accent btn-sm js-gen-overall-ai" data-prefix="${escapeHtml(contextPrefix)}">Generate / Regenerate AI</button>
+      </div>
+    </div>
+    <p>${escapeHtml(summary.what_happened)}</p>
+    <div class="ai-cols">
+      <div>
+        <h4>Temuan Utama &amp; Status Perangkat</h4>
+        <ul>${findings}</ul>
+      </div>
+      <div>
+        <h4>Perbaikan &amp; Tindak Lanjut ke Depan</h4>
+        <ul>${actions}</ul>
+      </div>
+    </div>
+    <p class="legend-note" style="margin:10px 0 0;"><strong>Catatan Keseluruhan:</strong> ${escapeHtml(summary.compliance_note)}</p>
+  `;
+}
+
+function getDeviceStatusPill(status, label) {
+  const s = status || "AKTIF";
+  if (s === "AKTIF") return `<span class="status-pill pill-ok">${escapeHtml(label)}: Aktif</span>`;
+  if (s === "MAINTENANCE") return `<span class="status-pill pill-warn">${escapeHtml(label)}: Maintenance</span>`;
+  if (s === "TIDAK_TERPASANG") return `<span class="status-pill pill-muted">${escapeHtml(label)}: Tidak Terpasang</span>`;
+  return `<span class="status-pill pill-err">${escapeHtml(label)}: Tidak Aktif</span>`;
+}
+
 function populateSelects() {
   const regionAllowed = state.docks.filter((d) => state.region === "ALL" || d.region === state.region);
   if (state.dockId !== "ALL" && !regionAllowed.some((d) => d.id === state.dockId)) {
@@ -216,7 +304,7 @@ function populateSelects() {
   filterDock.value = state.dockId;
 
   const dockOptions = state.docks.map((d) => `<option value="${d.id}">${escapeHtml(d.site_code || d.fh2_project_name)} (${escapeHtml(d.pt_name || "-")})</option>`).join("");
-  ["inp-dock", "msn-dock", "mnt-dock", "meta-dock-id"].forEach((id) => {
+  ["inp-dock", "msn-dock", "mnt-dock", "meta-dock-id", "dh-dock"].forEach((id) => {
     const sel = document.getElementById(id);
     if (!sel) return;
     const prev = sel.value;
@@ -236,15 +324,30 @@ function populateSelects() {
   });
 }
 
-function renderOverview(docks, complianceMap, metrics, analysis) {
+function renderOverview(docks, complianceMap, metrics) {
+  // Device active/inactive warning banner (Dock, Drone, Relay)
+  const devAlerts = docks.flatMap((d) => buildDeviceHealthAlerts(d));
+  const banner = document.getElementById("device-health-banner");
+  if (banner) {
+    if (devAlerts.length > 0) {
+      banner.classList.remove("hidden");
+      banner.innerHTML = `<strong>Peringatan Status Perangkat (${devAlerts.length}):</strong> Terdapat Dock, Drone, atau Relay yang tidak aktif.
+        <ul class="alert-banner-list">
+          ${devAlerts.slice(0, 6).map((a) => `<li><strong>${escapeHtml(a.site)} - ${escapeHtml(a.device)}</strong>: ${escapeHtml(a.note)}</li>`).join("")}
+        </ul>`;
+    } else {
+      banner.classList.add("hidden");
+    }
+  }
+
   const online = docks.filter((d) => d.operational_status === "ONLINE").length;
   const kpis = [
     { label: "Target Min. (3/hari)", value: metrics.targetMinFlights, sub: `Memenuhi: ${metrics.effectiveFlown}` },
     { label: "Skor Evaluasi", value: `${metrics.avgScorePct}%`, sub: `Rata-rata ${docks.length} unit` },
     { label: "FP / SC / Ad-Hoc", value: `${metrics.fpFlown} / ${metrics.scFlown} / ${metrics.adhocFlown}`, sub: `Selesai: ${metrics.doneCount}, RTH: ${metrics.rthCount}` },
-    { label: "Baterai <94%", value: metrics.batteryViolations, sub: metrics.batteryViolations ? "Pelanggaran IK" : "Aman" },
+    { label: "Baterai <94%", value: metrics.batteryViolations, sub: metrics.batteryViolations ? "Pelanggaran" : "Aman" },
     { label: "Deteksi AI", value: metrics.aiTotal, sub: `Api ${metrics.aiHotspot} | Keamanan ${metrics.aiSecurity}` },
-    { label: "Unit Online", value: `${online}/${docks.length}`, sub: online === docks.length ? "Semua aktif" : "Ada offline/maint." },
+    { label: "Unit Online", value: `${online}/${docks.length}`, sub: devAlerts.length ? `${devAlerts.length} peringatan perangkat` : "Semua aktif" },
   ];
   document.getElementById("kpi-strip").innerHTML = kpis.map((k) => `
     <div>
@@ -254,7 +357,7 @@ function renderOverview(docks, complianceMap, metrics, analysis) {
     </div>
   `).join("");
 
-  renderAiBox(document.getElementById("overview-ai-box"), analysis);
+  renderOverallAiBox(document.getElementById("overview-ai-box"), "overview");
 
   // Chart series per Dock (shows horizontal line at min 3 flights/day * days).
   const { days } = getPeriodRange();
@@ -274,12 +377,9 @@ function renderOverview(docks, complianceMap, metrics, analysis) {
   renderFlightsBarChart(document.getElementById("overview-chart"), series, minLine, `Min. ${minLine} (${MIN_FLIGHTS_PER_DAY}/hari)`);
 
   // Radar tindak lanjut
-  const alerts = [];
+  const alerts = [...devAlerts.map((a) => ({ title: `${a.site}: ${a.device} Tidak Aktif`, detail: a.note }))];
   for (const d of docks) {
     const c = complianceMap.get(d.id);
-    if (d.operational_status !== "ONLINE") {
-      alerts.push({ title: `${d.site_code}: ${d.operational_status}`, detail: "Perbarui log status & maintenance hingga unit kembali online." });
-    }
     if (c && c.batteryViolations > 0) {
       alerts.push({ title: `${d.site_code}: Pelanggaran Baterai <94%`, detail: `${c.batteryViolations} penerbangan tercatat di bawah 94% pada ${state.date}.` });
     }
@@ -296,7 +396,7 @@ function renderOverview(docks, complianceMap, metrics, analysis) {
   if (!alerts.length) {
     alerts.push({ title: "Operasional Normal", detail: "Tidak ada unit dengan peringatan kritis pada filter saat ini." });
   }
-  document.getElementById("radar-list").innerHTML = alerts.slice(0, 7).map((a) => `
+  document.getElementById("radar-list").innerHTML = alerts.slice(0, 8).map((a) => `
     <li>
       <div style="font-size:13px;font-weight:600;">${escapeHtml(a.title)}</div>
       <div class="text-muted" style="font-size:12px;">${escapeHtml(a.detail)}</div>
@@ -310,8 +410,11 @@ function renderCompliance(docks, complianceMap) {
   const tbody = document.getElementById("compliance-tbody");
   tbody.innerHTML = docks.map((d) => {
     const c = complianceMap.get(d.id);
+    const inp = state.inputs.find((i) => i.dock_id === d.id && i.report_date === state.date) || {};
+    const activityNote = inp.activity_note || c.ikStatus;
+    const activityReason = inp.activity_reason || inp.non_compliance_reason_detail || "";
     const statusCls = c.ikStatus === "Patuh" ? "text-ok" : c.ikStatus === "Pelanggaran" ? "text-err" : "text-warn";
-    return `<tr>
+    return `<tr data-dock-id="${escapeHtml(d.id)}">
       <td><strong>${escapeHtml(d.site_code || d.fh2_project_name)}</strong><div class="text-muted" style="font-size:12px;">${escapeHtml(d.pt_name || "-")} | ${escapeHtml(d.region || "-")}</div></td>
       <td>${escapeHtml(c.fdrLevel)}</td>
       <td class="num">${c.targetTotal}</td>
@@ -320,28 +423,85 @@ function renderCompliance(docks, complianceMap) {
       <td class="num">${c.adhocFlown}</td>
       <td class="num"><strong>${c.effectiveFlown}</strong></td>
       <td class="num ${c.batteryViolations > 0 ? "text-err" : ""}">${c.batteryViolations}</td>
-      <td class="${statusCls}">${escapeHtml(c.ikStatus)}</td>
+      <td>
+        <div class="inline-reason-wrap">
+          <span class="${statusCls}" style="font-size:11px;">Ref: ${escapeHtml(c.ikStatus)}</span>
+          <input type="text" class="input inline-input js-activity-note" data-dock="${escapeHtml(d.id)}" value="${escapeHtml(activityNote)}" placeholder="Catatan kegiatan..." />
+        </div>
+      </td>
+      <td>
+        <div class="inline-reason-wrap">
+          <input type="text" class="input inline-input js-activity-reason" data-dock="${escapeHtml(d.id)}" value="${escapeHtml(activityReason)}" placeholder="Input alasan jika ada..." />
+          <button type="button" class="btn btn-sm js-save-activity" data-dock="${escapeHtml(d.id)}">Simpan</button>
+        </div>
+      </td>
       <td class="num"><strong>${c.scorePct}%</strong></td>
       <td style="font-size:12px;" class="text-muted">FDR ${c.breakdown.fdr} | Sls ${c.breakdown.completion} | Bat ${c.breakdown.battery} | Ck ${c.breakdown.checklist}</td>
     </tr>`;
   }).join("");
 }
 
+function fillDeviceHealthForm() {
+  const sel = document.getElementById("dh-dock");
+  const d = state.docks.find((x) => x.id === sel?.value);
+  if (!d) return;
+  document.getElementById("dh-flight-hours").value = d.total_flight_hours ?? 0;
+  document.getElementById("dh-batt-cycles").value = d.current_battery_cycles ?? 0;
+  const dockDays = computeActiveDays(d.dock_activated_at, d.dock_active_days, state.date);
+  const droneDays = computeActiveDays(d.drone_activated_at, d.drone_active_days, state.date);
+  document.getElementById("dh-dock-days").value = dockDays ?? "";
+  document.getElementById("dh-drone-days").value = droneDays ?? "";
+  document.getElementById("dh-next-date").value = d.device_maintenance_next_date || "";
+  document.getElementById("dh-batt-note").value = d.battery_cycle_note || "";
+  document.getElementById("dh-mnt-note").value = d.device_maintenance_note || "";
+  document.getElementById("dh-dock-status").value = d.dock_active_status || (d.operational_status === "OFFLINE" ? "TIDAK_AKTIF" : d.operational_status === "MAINTENANCE" ? "MAINTENANCE" : "AKTIF");
+  document.getElementById("dh-dock-note").value = d.dock_active_note || "";
+  document.getElementById("dh-drone-status").value = d.drone_active_status || "AKTIF";
+  document.getElementById("dh-drone-note").value = d.drone_active_note || "";
+  document.getElementById("dh-relay-status").value = d.relay_present === false ? "TIDAK_TERPASANG" : (d.relay_active_status || "AKTIF");
+  document.getElementById("dh-relay-note").value = d.relay_active_note || "";
+}
+
 function renderMaintenance(docks) {
   const fList = document.getElementById("maintenance-forecast-list");
   fList.innerHTML = docks.map((d) => {
-    const bPct = Math.min(100, Math.round((d.current_battery_cycles / MAINTENANCE_LIMITS.batteryCycles) * 100));
-    const hPct = Math.min(100, Math.round((d.total_flight_hours / MAINTENANCE_LIMITS.basicHours) * 100));
-    const bCls = d.current_battery_cycles >= 380 ? "fill-err" : d.current_battery_cycles >= 340 ? "fill-warn" : "";
-    const hCls = d.total_flight_hours >= 480 ? "fill-err" : d.total_flight_hours >= 420 ? "fill-warn" : "";
-    return `<div class="progress-row">
-      <div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;">
-        <span><strong>${escapeHtml(d.site_code || d.fh2_project_name)}</strong> (${escapeHtml(d.operational_status)})</span>
-        <span class="tabular-nums text-muted">Baterai ${d.current_battery_cycles}/400 cycle | Basic ${d.total_flight_hours}/500 j</span>
+    const bPct = Math.min(100, Math.round(((d.current_battery_cycles || 0) / MAINTENANCE_LIMITS.batteryCycles) * 100));
+    const hPct = Math.min(100, Math.round(((d.total_flight_hours || 0) / MAINTENANCE_LIMITS.basicHours) * 100));
+    const bCls = (d.current_battery_cycles || 0) >= 380 ? "fill-err" : (d.current_battery_cycles || 0) >= 340 ? "fill-warn" : "";
+    const hCls = (d.total_flight_hours || 0) >= 480 ? "fill-err" : (d.total_flight_hours || 0) >= 420 ? "fill-warn" : "";
+    const dockDays = computeActiveDays(d.dock_activated_at, d.dock_active_days, state.date);
+    const droneDays = computeActiveDays(d.drone_activated_at, d.drone_active_days, state.date);
+    const nextDate = d.device_maintenance_next_date || "-";
+    const dockStatus = d.dock_active_status || (d.operational_status === "OFFLINE" ? "TIDAK_AKTIF" : d.operational_status === "MAINTENANCE" ? "MAINTENANCE" : "AKTIF");
+    const droneStatus = d.drone_active_status || "AKTIF";
+    const relayStatus = d.relay_present === false ? "TIDAK_TERPASANG" : (d.relay_active_status || "AKTIF");
+    return `<div class="asset-card">
+      <div class="asset-card-head">
+        <div>
+          <strong>${escapeHtml(d.site_code || d.fh2_project_name)}</strong>
+          <span class="text-muted" style="font-size:12px;"> (${escapeHtml(d.station_id || d.fh2_project_name)})</span>
+        </div>
+        <span class="text-muted" style="font-size:12px;">Proyeksi Maint.: <strong>${escapeHtml(nextDate)}</strong></span>
       </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+      <div class="asset-device-pills">
+        ${getDeviceStatusPill(dockStatus, "Dock")}
+        ${getDeviceStatusPill(droneStatus, "Drone")}
+        ${getDeviceStatusPill(relayStatus, "Relay")}
+      </div>
+      <div class="asset-metrics-grid tabular-nums">
+        <div><div class="asset-metric-label">Jam Terbang Drone</div><div class="asset-metric-val">${d.total_flight_hours ?? 0} jam</div></div>
+        <div><div class="asset-metric-label">Cycle Baterai</div><div class="asset-metric-val">${d.current_battery_cycles ?? 0} / 400 cycle</div></div>
+        <div><div class="asset-metric-label">Hari Aktif Dock</div><div class="asset-metric-val">${dockDays !== null ? `${dockDays} hari` : "-"}</div></div>
+        <div><div class="asset-metric-label">Hari Aktif Drone</div><div class="asset-metric-val">${droneDays !== null ? `${droneDays} hari` : "-"}</div></div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:6px;">
         <div class="progress-track" title="Siklus baterai ${bPct}%"><div class="progress-fill ${bCls}" style="width:${bPct}%"></div></div>
         <div class="progress-track" title="Jam terbang Basic ${hPct}%"><div class="progress-fill ${hCls}" style="width:${hPct}%"></div></div>
+      </div>
+      <div class="asset-notes">
+        <div><strong>Device Maint.:</strong> ${escapeHtml(d.device_maintenance_note || "-")}</div>
+        <div><strong>Baterai:</strong> ${escapeHtml(d.battery_cycle_note || "-")}</div>
+        <div><strong>Status:</strong> Dock (${escapeHtml(d.dock_active_note || "-")}) | Drone (${escapeHtml(d.drone_active_note || "-")}) | Relay (${escapeHtml(d.relay_active_note || "-")})</div>
       </div>
     </div>`;
   }).join("");
@@ -388,7 +548,7 @@ function renderReports(docks, complianceMap, metrics, analysis) {
   lastDateDt.setUTCDate(lastDateDt.getUTCDate() - 1);
   const lastReportDate = lastDateDt.toISOString().slice(0, 10);
 
-  // Page 1: Daily Report Package (adopted from PDF + AI Analysis + Maintenance/Status + Compliance)
+  // Daily table header & rows: Catatan Kegiatan + Alasan / Keterangan
   const serial = `${primaryDock?.site_code || "FLEET"}_1/2026/${state.date.slice(8, 10)}`;
   const dailyHtml = `
     <div class="report-meta-bar">
@@ -453,32 +613,38 @@ function renderReports(docks, complianceMap, metrics, analysis) {
     </div>
 
     <div>
-      <h3 style="margin:6px 0 8px;font-size:14px;">Status, Maintenance &amp; Kepatuhan Unit (${escapeHtml(state.date)})</h3>
+      <h3 style="margin:6px 0 8px;font-size:14px;">Status Perangkat, Maintenance &amp; Catatan Kegiatan (${escapeHtml(state.date)})</h3>
       <div class="table-wrap">
-        <table class="kpn-table" style="min-width:640px;">
+        <table class="kpn-table" style="min-width:740px;">
           <thead>
             <tr>
               <th>Unit</th>
-              <th>Status Unit</th>
+              <th>Status Dock / Drone / Relay</th>
               <th>Target FDR</th>
               <th>Realisasi</th>
-              <th>Status IK</th>
+              <th>Catatan Kegiatan</th>
+              <th>Alasan / Keterangan</th>
               <th>Skor</th>
-              <th>Status Maintenance / Baterai</th>
+              <th>Catatan Device Maintenance</th>
             </tr>
           </thead>
           <tbody>
             ${docks.map((d) => {
               const c = complianceMap.get(d.id);
+              const inp = state.inputs.find((i) => i.dock_id === d.id && i.report_date === state.date) || {};
               const mLatest = dailyMnt.find((x) => x.dock_id === d.id);
+              const actNote = inp.activity_note || c.ikStatus;
+              const actReason = inp.activity_reason || inp.non_compliance_reason_detail || "-";
+              const devStatus = `D:${d.dock_active_status || d.operational_status} | Dr:${d.drone_active_status || "AKTIF"} | R:${d.relay_present === false ? "N/A" : (d.relay_active_status || "AKTIF")}`;
               return `<tr>
                 <td><strong>${escapeHtml(d.site_code || d.fh2_project_name)}</strong></td>
-                <td>${escapeHtml(d.operational_status)}</td>
+                <td style="font-size:11px;">${escapeHtml(devStatus)}</td>
                 <td>${escapeHtml(c.fdrLevel)} (min. ${c.targetTotal})</td>
                 <td class="num">${c.effectiveFlown} (FP ${c.fpFlown}, SC ${c.scFlown}, AdH ${c.adhocFlown})</td>
-                <td>${escapeHtml(c.ikStatus)}</td>
+                <td>${escapeHtml(actNote)}</td>
+                <td>${escapeHtml(actReason)}</td>
                 <td class="num"><strong>${c.scorePct}%</strong></td>
-                <td>${escapeHtml(mLatest ? `${mLatest.tier}: ${mLatest.summary}` : `Baterai ${d.current_battery_cycles}/400 cycle, ${d.total_flight_hours}/500 j`)}</td>
+                <td>${escapeHtml(d.device_maintenance_note || (mLatest ? `${mLatest.tier}: ${mLatest.summary}` : `Baterai ${d.current_battery_cycles}/400 cycle, ${d.total_flight_hours} jam`))}</td>
               </tr>`;
             }).join("")}
           </tbody>
@@ -537,11 +703,12 @@ function renderReports(docks, complianceMap, metrics, analysis) {
   const dailyContainer = document.getElementById("rtab-daily-pkg");
   dailyContainer.innerHTML = dailyHtml;
   renderAiBox(document.getElementById("report-daily-ai"), analysis);
+  renderOverallAiBox(document.getElementById("reports-ai-box"), "reports");
 
   // Page 2 Leaflet Map rendering (safe if CDN blocked or offline).
   initDailyMap(docks, dailyDets);
 
-  // Weekly / Monthly / 2-Monthly / Yearly Report Table (adopted from image.png + Maintenance & Compliance)
+  // Weekly / Monthly / 2-Monthly / Yearly Report Table
   const wRows = aggregateWeeklyRows(docks, state.missions, state.detections, state.inputs, complianceMap);
   const sum = (k) => wRows.reduce((s, r) => s + r[k], 0);
   const totFlights = sum("total");
@@ -570,15 +737,15 @@ function renderReports(docks, complianceMap, metrics, analysis) {
             <th colspan="6">Completion</th>
             <th colspan="5">AI Detections</th>
             <th colspan="5">Confirmed Cases</th>
-            <th colspan="2">Kepatuhan</th>
-            <th rowspan="2">Remarks / Status</th>
+            <th colspan="3">Evaluasi Kegiatan</th>
+            <th rowspan="2">Remarks / Perangkat</th>
           </tr>
           <tr>
             <th>Total</th><th>SC</th><th>FP</th><th>Ad-Hoc</th>
             <th>Done</th><th>%</th><th>RTH</th><th>%</th><th>Cancel</th><th>%</th>
             <th>&gt;90C</th><th>Veh</th><th>Boat</th><th>Hum</th><th>Tot</th>
             <th>&gt;90C</th><th>Veh</th><th>Boat</th><th>Hum</th><th>Tot</th>
-            <th>Status</th><th>Skor</th>
+            <th>Catatan Kegiatan</th><th>Alasan / Keterangan</th><th>Skor</th>
           </tr>
         </thead>
         <tbody>
@@ -588,8 +755,10 @@ function renderReports(docks, complianceMap, metrics, analysis) {
             <td class="num">${r.done}</td><td class="num">${r.donePct}%</td><td class="num">${r.rth}</td><td class="num">${r.rthPct}%</td><td class="num">${r.cancel}</td><td class="num">${r.cancelPct}%</td>
             <td class="num">${r.aiTemp}</td><td class="num">${r.aiVehicle}</td><td class="num">${r.aiBoat}</td><td class="num">${r.aiHuman}</td><td class="num"><strong>${r.aiTotal}</strong></td>
             <td class="num">${r.confTemp}</td><td class="num">${r.confVehicle}</td><td class="num">${r.confBoat}</td><td class="num">${r.confHuman}</td><td class="num"><strong>${r.confTotal}</strong></td>
-            <td>${escapeHtml(r.ikStatus)}</td><td class="num"><strong>${r.scorePct}%</strong></td>
-            <td>${escapeHtml(r.remarks)}</td>
+            <td>${escapeHtml(r.activityNote)}</td>
+            <td>${escapeHtml(r.activityReason || "-")}</td>
+            <td class="num"><strong>${r.scorePct}%</strong></td>
+            <td>${escapeHtml(r.remarks)}<div class="text-muted" style="font-size:11px;">${escapeHtml(r.deviceStatusSummary)}</div></td>
           </tr>`).join("")}
         </tbody>
         <tfoot>
@@ -601,7 +770,7 @@ function renderReports(docks, complianceMap, metrics, analysis) {
             <td class="num">${sum("cancel")}</td><td class="num">${totFlights ? Math.round((sum("cancel") / totFlights) * 100) : 0}%</td>
             <td class="num">${sum("aiTemp")}</td><td class="num">${sum("aiVehicle")}</td><td class="num">${sum("aiBoat")}</td><td class="num">${sum("aiHuman")}</td><td class="num">${sum("aiTotal")}</td>
             <td class="num">${sum("confTemp")}</td><td class="num">${sum("confVehicle")}</td><td class="num">${sum("confBoat")}</td><td class="num">${sum("confHuman")}</td><td class="num">${sum("confTotal")}</td>
-            <td>-</td><td class="num">${metrics.avgScorePct}%</td>
+            <td>-</td><td>-</td><td class="num">${metrics.avgScorePct}%</td>
             <td>-</td>
           </tr>
         </tfoot>
@@ -609,6 +778,9 @@ function renderReports(docks, complianceMap, metrics, analysis) {
     </div>
   `;
   renderAiBox(document.getElementById("report-weekly-ai"), analysis);
+
+  // Region Head Weekly Email Preview
+  renderRegionEmailTab();
 
   // WhatsApp Lapsit
   document.getElementById("wa-preview").textContent = buildWhatsAppLapsit({
@@ -618,6 +790,45 @@ function renderReports(docks, complianceMap, metrics, analysis) {
     metrics,
     analysis,
   });
+}
+
+function renderRegionEmailTab() {
+  const regionSel = document.getElementById("rh-region");
+  if (!regionSel) return;
+  const region = state.emailRegion || regionSel.value;
+  regionSel.value = region;
+
+  const head = state.regionHeads.find((h) => h.region === region) || { region, head_name: "", head_email: "", cc_emails: "" };
+  document.getElementById("rh-name").value = head.head_name || "";
+  document.getElementById("rh-email").value = head.head_email || "";
+  document.getElementById("rh-cc").value = head.cc_emails || "";
+
+  const dt = new Date(`${state.date}T00:00:00Z`);
+  dt.setUTCDate(dt.getUTCDate() - 6);
+  const wStart = dt.toISOString().slice(0, 10);
+  const periodLabel = `${wStart} s.d. ${state.date}`;
+
+  const regionDocks = state.docks.filter((d) => d.region === region);
+  const regionCmap = computeComplianceByDock(regionDocks);
+  const regionRows = aggregateWeeklyRows(regionDocks, state.missions, state.detections, state.inputs, regionCmap);
+  const regionMetrics = buildMetricsPayload(regionDocks, regionCmap, {
+    scope: "region",
+    horizon: "weekly",
+    unitLabel: region,
+  });
+  const regionAnalysis = state.cachedRegionEmailAnalysis[region] || buildRuleBasedAnalysis(regionMetrics);
+
+  const emailPkg = buildRegionHeadEmail({
+    region,
+    head,
+    periodLabel,
+    rows: regionRows,
+    analysis: regionAnalysis,
+  });
+  state.lastEmailPackage = { ...emailPkg, region, periodLabel };
+  document.getElementById("email-subject-preview").textContent = emailPkg.subject;
+  document.getElementById("region-email-preview").innerHTML = emailPkg.htmlBody;
+  document.getElementById("btn-mailto-region").setAttribute("href", emailPkg.mailtoUrl);
 }
 
 function initDailyMap(docks, detections) {
@@ -702,6 +913,24 @@ function renderAdmin() {
     `).join("") || `<tr><td colspan="9" class="empty-state">Belum ada unit DJI Dock 3.</td></tr>`;
   }
 
+  const airdataBody = document.getElementById("airdata-tbody");
+  if (airdataBody) {
+    airdataBody.innerHTML = state.docks.map((d) => `
+      <tr>
+        <td><strong>${escapeHtml(d.site_code || "-")}</strong></td>
+        <td class="tabular-nums text-muted" style="font-size:12px;">${escapeHtml(d.station_id || d.fh2_project_name)}</td>
+        <td><input type="text" class="input inline-input js-airdata-label" data-dock="${escapeHtml(d.id)}" value="${escapeHtml(d.airdata_pilot_label || "")}" placeholder="email/nama akun pilot AirData" /></td>
+        <td>
+          <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;">
+            <input type="checkbox" class="js-airdata-enabled" data-dock="${escapeHtml(d.id)}" ${d.airdata_sync_enabled ? "checked" : ""} />
+            <span>${d.airdata_sync_enabled ? "Forwarding Aktif" : "Belum Aktif"}</span>
+          </label>
+        </td>
+        <td><button type="button" class="btn btn-sm js-save-airdata" data-dock="${escapeHtml(d.id)}">Simpan</button></td>
+      </tr>
+    `).join("") || `<tr><td colspan="5" class="empty-state">Belum ada unit DJI Dock 3.</td></tr>`;
+  }
+
   const el = document.getElementById("audit-container");
   if (!state.auditLogs.length && !state.syncRuns.length) {
     el.className = "empty-state";
@@ -739,8 +968,9 @@ function renderAll() {
   document.querySelectorAll(".subtab[data-rtab]").forEach((btn) => {
     btn.setAttribute("aria-pressed", String(btn.dataset.rtab === state.reportTab));
   });
-  ["daily-pkg", "weekly-tbl", "whatsapp"].forEach((t) => {
-    document.getElementById(`rtab-${t}`).classList.toggle("hidden", state.reportTab !== t);
+  ["daily-pkg", "weekly-tbl", "region-email", "whatsapp"].forEach((t) => {
+    const tabEl = document.getElementById(`rtab-${t}`);
+    if (tabEl) tabEl.classList.toggle("hidden", state.reportTab !== t);
   });
 
   const dot = document.getElementById("mode-dot");
@@ -763,9 +993,10 @@ function renderAll() {
   const metrics = buildMetricsPayload(docks, complianceMap);
   const analysis = state.cachedAnalysis || buildRuleBasedAnalysis(metrics);
 
-  renderOverview(docks, complianceMap, metrics, analysis);
+  renderOverview(docks, complianceMap, metrics);
   renderCompliance(docks, complianceMap);
   renderMaintenance(docks);
+  fillDeviceHealthForm();
   if (state.view === "reports") renderReports(docks, complianceMap, metrics, analysis);
   renderAdmin();
 }
@@ -787,6 +1018,8 @@ async function refreshLiveIfAuthed() {
       state.incidents = live.incidents;
       state.auditLogs = live.auditLogs;
       state.syncRuns = live.syncRuns;
+      if (live.regionHeads && live.regionHeads.length) state.regionHeads = live.regionHeads;
+      state.aiReports = live.aiReports || [];
       state.liveMode = true;
     }
   } catch {
@@ -998,7 +1231,232 @@ function wireEvents() {
     }
   });
 
-  // AI Analysis refresh
+  // Device Maintenance & Dock/Drone/Relay status form
+  document.getElementById("dh-dock")?.addEventListener("change", fillDeviceHealthForm);
+  document.getElementById("form-device-health")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const id = document.getElementById("dh-dock").value;
+    const dockDaysRaw = document.getElementById("dh-dock-days").value;
+    const droneDaysRaw = document.getElementById("dh-drone-days").value;
+    const relayStatus = document.getElementById("dh-relay-status").value;
+    const patch = {
+      total_flight_hours: Number(document.getElementById("dh-flight-hours").value || 0),
+      current_battery_cycles: Number(document.getElementById("dh-batt-cycles").value || 0),
+      dock_active_days: dockDaysRaw === "" ? null : Number(dockDaysRaw),
+      drone_active_days: droneDaysRaw === "" ? null : Number(droneDaysRaw),
+      device_maintenance_next_date: document.getElementById("dh-next-date").value || null,
+      battery_cycle_note: document.getElementById("dh-batt-note").value.trim(),
+      device_maintenance_note: document.getElementById("dh-mnt-note").value.trim(),
+      dock_active_status: document.getElementById("dh-dock-status").value,
+      dock_active_note: document.getElementById("dh-dock-note").value.trim(),
+      drone_active_status: document.getElementById("dh-drone-status").value,
+      drone_active_note: document.getElementById("dh-drone-note").value.trim(),
+      relay_present: relayStatus !== "TIDAK_TERPASANG",
+      relay_active_status: relayStatus,
+      relay_active_note: document.getElementById("dh-relay-note").value.trim(),
+    };
+    try {
+      if (state.liveMode) await updateDockMetadata(id, patch);
+      const target = state.docks.find((d) => d.id === id);
+      if (target) Object.assign(target, patch);
+      showFeedback("dh-feedback", state.liveMode ? "Catatan Device Maintenance & status tersimpan ke Supabase." : "Tersimpan di sesi Preview.");
+      renderAll();
+    } catch (err) {
+      showFeedback("dh-feedback", `Gagal menyimpan: ${err.message}`, true);
+    }
+  });
+
+  // Inline save Catatan Kegiatan & Alasan / Keterangan in Kepatuhan table
+  document.getElementById("compliance-tbody").addEventListener("click", async (e) => {
+    const btn = e.target.closest(".js-save-activity");
+    if (!btn) return;
+    const dockId = btn.dataset.dock;
+    const row = btn.closest("tr");
+    const activityNote = row.querySelector(".js-activity-note")?.value.trim() || "";
+    const activityReason = row.querySelector(".js-activity-reason")?.value.trim() || "";
+    btn.disabled = true;
+    const origLabel = btn.textContent;
+    btn.textContent = "Menyimpan...";
+    try {
+      if (state.liveMode) {
+        await saveActivityNoteAndReason(dockId, state.date, {
+          activity_note: activityNote,
+          activity_reason: activityReason,
+        });
+      }
+      const idx = state.inputs.findIndex((i) => i.dock_id === dockId && i.report_date === state.date);
+      if (idx >= 0) {
+        state.inputs[idx].activity_note = activityNote;
+        state.inputs[idx].activity_reason = activityReason;
+      } else {
+        state.inputs.push({
+          dock_id: dockId,
+          report_date: state.date,
+          fdr_level: "NORMAL",
+          activity_note: activityNote,
+          activity_reason: activityReason,
+        });
+      }
+      btn.textContent = "Tersimpan";
+      setTimeout(() => { btn.textContent = origLabel; btn.disabled = false; }, 1200);
+    } catch (err) {
+      btn.textContent = "Gagal";
+      btn.title = err.message;
+      setTimeout(() => { btn.textContent = origLabel; btn.disabled = false; }, 1800);
+    }
+  });
+
+  // Delegated click handlers for Overall AI Summary tabs & Generate / Regenerate buttons
+  document.addEventListener("click", async (e) => {
+    const tabBtn = e.target.closest(".js-overall-ai-tab");
+    if (tabBtn) {
+      state.aiSummaryHorizon = tabBtn.dataset.h;
+      renderAll();
+      return;
+    }
+
+    const genBtn = e.target.closest(".js-gen-overall-ai");
+    if (genBtn) {
+      genBtn.disabled = true;
+      genBtn.textContent = "Menganalisis...";
+      const h = state.aiSummaryHorizon;
+      const allDocks = state.docks;
+      const overallMetrics = buildMetricsPayload(allDocks, computeComplianceByDock(allDocks), {
+        scope: "overall",
+        horizon: h,
+        unitLabel: `Keseluruhan Operasional (${allDocks.length} unit DJI Dock 3)`,
+      });
+      const res = await generateAiAnalysis(overallMetrics, state.liveMode);
+      state.cachedOverallSummaries[h] = res;
+      if (state.liveMode) {
+        const saved = await saveAiAnalysisReport({
+          horizon: h,
+          dock_id: null,
+          period_start: overallMetrics.periodStart,
+          period_end: overallMetrics.periodEnd,
+          ...res,
+        });
+        if (saved) state.aiReports.unshift(saved);
+      }
+      genBtn.disabled = false;
+      genBtn.textContent = "Generate / Regenerate AI";
+      renderAll();
+    }
+  });
+
+  // Save AirData forwarding label & toggle per unit
+  document.getElementById("airdata-tbody")?.addEventListener("click", async (e) => {
+    const btn = e.target.closest(".js-save-airdata");
+    if (!btn) return;
+    const dockId = btn.dataset.dock;
+    const row = btn.closest("tr");
+    const label = row.querySelector(".js-airdata-label")?.value.trim() || "";
+    const enabled = Boolean(row.querySelector(".js-airdata-enabled")?.checked);
+    btn.disabled = true;
+    const orig = btn.textContent;
+    btn.textContent = "Menyimpan...";
+    try {
+      if (state.liveMode) {
+        await updateDockMetadata(dockId, { airdata_pilot_label: label, airdata_sync_enabled: enabled });
+      }
+      const target = state.docks.find((d) => d.id === dockId);
+      if (target) {
+        target.airdata_pilot_label = label;
+        target.airdata_sync_enabled = enabled;
+      }
+      btn.textContent = "Tersimpan";
+      setTimeout(() => { btn.textContent = orig; btn.disabled = false; renderAdmin(); }, 900);
+    } catch (err) {
+      btn.textContent = "Gagal";
+      btn.title = err.message;
+      setTimeout(() => { btn.textContent = orig; btn.disabled = false; }, 1600);
+    }
+  });
+
+  // Region Head email controls
+  document.getElementById("rh-region")?.addEventListener("change", (e) => {
+    state.emailRegion = e.target.value;
+    renderRegionEmailTab();
+  });
+
+  document.getElementById("form-region-head")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const region = document.getElementById("rh-region").value;
+    const payload = {
+      head_name: document.getElementById("rh-name").value.trim(),
+      head_email: document.getElementById("rh-email").value.trim(),
+      cc_emails: document.getElementById("rh-cc").value.trim(),
+    };
+    try {
+      if (state.liveMode) await upsertRegionHead(region, payload);
+      const idx = state.regionHeads.findIndex((h) => h.region === region);
+      if (idx >= 0) state.regionHeads[idx] = { ...state.regionHeads[idx], ...payload };
+      else state.regionHeads.push({ region, ...payload });
+      showFeedback("rh-feedback", state.liveMode ? "Penerima Region Head tersimpan ke Supabase." : "Tersimpan di sesi Preview.");
+      renderRegionEmailTab();
+    } catch (err) {
+      showFeedback("rh-feedback", `Gagal menyimpan penerima: ${err.message}`, true);
+    }
+  });
+
+  document.getElementById("btn-gen-region-ai")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    btn.textContent = "Menganalisis...";
+    const region = state.emailRegion;
+    const regionDocks = state.docks.filter((d) => d.region === region);
+    const regionMetrics = buildMetricsPayload(regionDocks, computeComplianceByDock(regionDocks), {
+      scope: "region",
+      horizon: "weekly",
+      unitLabel: region,
+    });
+    state.cachedRegionEmailAnalysis[region] = await generateAiAnalysis(regionMetrics, state.liveMode);
+    btn.disabled = false;
+    btn.textContent = "Generate Analisis Region";
+    renderRegionEmailTab();
+  });
+
+  document.getElementById("btn-copy-email-html")?.addEventListener("click", async () => {
+    if (!state.lastEmailPackage) return;
+    try {
+      if (window.ClipboardItem) {
+        await navigator.clipboard.write([
+          new window.ClipboardItem({
+            "text/html": new Blob([state.lastEmailPackage.htmlBody], { type: "text/html" }),
+            "text/plain": new Blob([state.lastEmailPackage.textBody], { type: "text/plain" }),
+          }),
+        ]);
+      } else {
+        await navigator.clipboard.writeText(state.lastEmailPackage.htmlBody);
+      }
+      showFeedback("rh-feedback", "Email HTML (dengan tabel) disalin ke clipboard.");
+    } catch {
+      showFeedback("rh-feedback", "Clipboard dibatasi browser. Gunakan tombol Unduh .eml untuk membuka di Outlook.", true);
+    }
+  });
+
+  document.getElementById("btn-copy-email-text")?.addEventListener("click", async () => {
+    if (!state.lastEmailPackage) return;
+    try {
+      await navigator.clipboard.writeText(state.lastEmailPackage.textBody);
+      showFeedback("rh-feedback", "Teks email berhasil disalin ke clipboard.");
+    } catch {
+      showFeedback("rh-feedback", "Clipboard dibatasi browser. Gunakan tombol Unduh .eml.", true);
+    }
+  });
+
+  document.getElementById("btn-download-eml")?.addEventListener("click", () => {
+    if (!state.lastEmailPackage) return;
+    const blob = new Blob([state.lastEmailPackage.emlContent], { type: "message/rfc822;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `Dock3_Weekly_${state.lastEmailPackage.region.replace(/\s+/g, "_")}_${state.date}.eml`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+
+  // AI Analysis refresh (header button in Report Studio)
   document.getElementById("btn-run-ai").addEventListener("click", async (e) => {
     const btn = e.currentTarget;
     btn.disabled = true;
@@ -1017,10 +1475,11 @@ function wireEvents() {
     const cmap = computeComplianceByDock(docks);
     exportRowsToCsv(
       `Dock3_Kepatuhan_${state.horizon}_${state.date}.csv`,
-      ["Site", "PT", "Region", "FDR", "TargetMin", "FP", "SC", "AdHoc", "Effective", "BatteryLT94", "StatusIK", "ScorePct"],
+      ["Site", "PT", "Region", "FDR", "TargetMin", "FP", "SC", "AdHoc", "Effective", "BatteryLT94", "CatatanKegiatan", "AlasanKeterangan", "ScorePct"],
       docks.map((d) => {
         const c = cmap.get(d.id);
-        return [d.site_code, d.pt_name, d.region, c.fdrLevel, c.targetTotal, c.fpFlown, c.scFlown, c.adhocFlown, c.effectiveFlown, c.batteryViolations, c.ikStatus, c.scorePct];
+        const inp = state.inputs.find((i) => i.dock_id === d.id && i.report_date === state.date) || {};
+        return [d.site_code, d.pt_name, d.region, c.fdrLevel, c.targetTotal, c.fpFlown, c.scFlown, c.adhocFlown, c.effectiveFlown, c.batteryViolations, inp.activity_note || c.ikStatus, inp.activity_reason || inp.non_compliance_reason_detail || "", c.scorePct];
       }),
     );
   });
@@ -1031,14 +1490,14 @@ function wireEvents() {
     const rows = aggregateWeeklyRows(docks, state.missions, state.detections, state.inputs, cmap);
     exportRowsToCsv(
       `Dock3_Report_${state.horizon}_${state.date}.csv`,
-      ["Site", "Total", "SC", "FP", "AdHoc", "Done", "DonePct", "RTH", "RTHPct", "Cancel", "CancelPct", "AI_Hotspot", "AI_Vehicle", "AI_Boat", "AI_Human", "AI_Total", "Conf_Total", "StatusIK", "ScorePct", "Remarks"],
-      rows.map((r) => [r.site, r.total, r.security, r.hotspot, r.adhoc, r.done, r.donePct, r.rth, r.rthPct, r.cancel, r.cancelPct, r.aiTemp, r.aiVehicle, r.aiBoat, r.aiHuman, r.aiTotal, r.confTotal, r.ikStatus, r.scorePct, r.remarks]),
+      ["Site", "Total", "SC", "FP", "AdHoc", "Done", "DonePct", "RTH", "RTHPct", "Cancel", "CancelPct", "AI_Hotspot", "AI_Vehicle", "AI_Boat", "AI_Human", "AI_Total", "Conf_Total", "CatatanKegiatan", "AlasanKeterangan", "ScorePct", "StatusPerangkat", "Remarks"],
+      rows.map((r) => [r.site, r.total, r.security, r.hotspot, r.adhoc, r.done, r.donePct, r.rth, r.rthPct, r.cancel, r.cancelPct, r.aiTemp, r.aiVehicle, r.aiBoat, r.aiHuman, r.aiTotal, r.confTotal, r.activityNote, r.activityReason, r.scorePct, r.deviceStatusSummary, r.remarks]),
     );
   });
 
   // Print PDF
   document.getElementById("btn-print-pdf").addEventListener("click", () => {
-    if (state.reportTab === "whatsapp") state.reportTab = "daily-pkg";
+    if (state.reportTab === "whatsapp" || state.reportTab === "region-email") state.reportTab = "daily-pkg";
     renderAll();
     setTimeout(() => window.print(), 250);
   });
@@ -1063,12 +1522,18 @@ function wireEvents() {
       state.profile = null;
       state.liveMode = false;
       state.docks = structuredClone(SAMPLE_DOCKS);
+      state.regionHeads = structuredClone(SAMPLE_REGION_HEADS);
       state.missions = structuredClone(SAMPLE_MISSIONS);
       state.detections = structuredClone(SAMPLE_DETECTIONS);
       state.inputs = structuredClone(SAMPLE_INPUTS);
       state.maintenance = structuredClone(SAMPLE_MAINTENANCE);
       state.incidents = structuredClone(SAMPLE_INCIDENTS);
+      state.aiReports = [];
+      state.cachedOverallSummaries = { daily: null, weekly: null, monthly: null };
+      state.cachedRegionEmailAnalysis = {};
       populateSelects();
+      fillDockMetadataForm();
+      fillDeviceHealthForm();
       renderAll();
     } else {
       authModal.classList.remove("hidden");
@@ -1087,6 +1552,7 @@ function wireEvents() {
       await refreshLiveIfAuthed();
       populateSelects();
       fillDockMetadataForm();
+      fillDeviceHealthForm();
       authModal.classList.add("hidden");
       renderAll();
     } catch (err) {
@@ -1101,5 +1567,6 @@ function wireEvents() {
   await refreshLiveIfAuthed();
   populateSelects();
   fillDockMetadataForm();
+  fillDeviceHealthForm();
   renderAll();
 })();

@@ -4,8 +4,10 @@ import {
   classifyMissionCode,
   evaluateDailyCompliance,
   buildRuleBasedAnalysis,
+  computeActiveDays,
+  buildDeviceHealthAlerts,
 } from "../js/rules/ikRules.js";
-import { aggregateWeeklyRows } from "../js/services/reportEngine.js";
+import { aggregateWeeklyRows, buildRegionHeadEmail } from "../js/services/reportEngine.js";
 import {
   SAMPLE_DOCKS,
   SAMPLE_MISSIONS,
@@ -136,4 +138,82 @@ test("aggregateWeeklyRows counts sample flights and detections accurately", () =
   assert.equal(sun.total, 5); // 1 Suspend excluded from SUN's 6 sample entries
   assert.equal(sun.done, 5);
   assert.equal(sun.aiTotal, 4);
+  assert.ok(sun.activityNote);
+});
+
+test("computeActiveDays prefers explicit override and computes from activation date", () => {
+  assert.equal(computeActiveDays("2026-12-01", 99, "2026-12-16"), 99);
+  assert.equal(computeActiveDays("2026-12-01", null, "2026-12-16"), 15);
+  assert.equal(computeActiveDays(null, null, "2026-12-16"), null);
+});
+
+test("buildDeviceHealthAlerts flags inactive Dock, Drone, and Relay", () => {
+  const alerts = buildDeviceHealthAlerts({
+    id: "d-1",
+    site_code: "GAN3",
+    dock_active_status: "AKTIF",
+    drone_active_status: "TIDAK_AKTIF",
+    drone_active_note: "Link terputus",
+    relay_present: true,
+    relay_active_status: "TIDAK_AKTIF",
+    relay_active_note: "Relay offline",
+  });
+  assert.equal(alerts.length, 2);
+  assert.equal(alerts[0].device, "Drone");
+  assert.equal(alerts[1].device, "Relay");
+});
+
+test("buildRuleBasedAnalysis supports overall and region scopes with deviceAlerts", () => {
+  const out = buildRuleBasedAnalysis({
+    scope: "overall",
+    horizon: "weekly",
+    periodStart: "2026-12-10",
+    periodEnd: "2026-12-16",
+    unitLabel: "10 unit DJI Dock 3",
+    targetMinFlights: 210,
+    fpFlown: 10,
+    scFlown: 40,
+    adhocFlown: 5,
+    effectiveFlown: 55,
+    totalActive: 58,
+    doneCount: 54,
+    rthCount: 1,
+    holdCount: 0,
+    cancelCount: 3,
+    batteryViolations: 0,
+    aiTotal: 4,
+    aiHotspot: 1,
+    aiSecurity: 3,
+    confirmedTotal: 0,
+    avgScorePct: 86,
+    deviceAlerts: [{ site: "GAN3", device: "Relay", status: "TIDAK_AKTIF", note: "Offline" }],
+  });
+  assert.equal(out.scope, "overall");
+  assert.ok(out.compliance_note.includes("Summary Operasional Keseluruhan"));
+  assert.ok(out.key_findings_json.some((f) => f.includes("Relay")));
+});
+
+test("buildRegionHeadEmail includes filtered table, Catatan Kegiatan, Alasan, and analysis", () => {
+  const regionDocks = SAMPLE_DOCKS.filter((d) => d.region === "Region Kalbar B");
+  const cmap = new Map(regionDocks.map((d) => [d.id, { ikStatus: "Patuh", scorePct: 90 }]));
+  const rows = aggregateWeeklyRows(regionDocks, SAMPLE_MISSIONS, SAMPLE_DETECTIONS, SAMPLE_INPUTS, cmap);
+  const analysis = {
+    what_happened: "Operasional Region Kalbar B berjalan stabil.",
+    key_findings_json: ["Relay GAN3 perlu dicek."],
+    action_items_json: ["Verifikasi konektor relay GAN3."],
+  };
+  const pkg = buildRegionHeadEmail({
+    region: "Region Kalbar B",
+    head: { head_name: "Bapak RH Kalbar B", head_email: "rh@kpnplantation.com", cc_emails: "gm@kpnplantation.com" },
+    periodLabel: "2026-12-10 s.d. 2026-12-16",
+    rows,
+    analysis,
+  });
+  assert.ok(pkg.subject.includes("Region Kalbar B"));
+  assert.ok(pkg.htmlBody.includes("Catatan Kegiatan"));
+  assert.ok(pkg.htmlBody.includes("Alasan / Keterangan"));
+  assert.ok(pkg.htmlBody.includes("GAN3"));
+  assert.ok(!pkg.htmlBody.includes("D3-THP6-1-Kantor"));
+  assert.ok(pkg.emlContent.includes("MIME-Version: 1.0"));
+  assert.ok(pkg.mailtoUrl.startsWith("mailto:rh%40kpnplantation.com"));
 });

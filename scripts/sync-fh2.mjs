@@ -87,17 +87,27 @@ for (const p of list) {
 
   if (!isDryRun && serviceKey) {
     const entry = devices.find((d) => d.gateway_sn || d.sn) || {};
+    const droneEntry = devices.find((d) => d.domain === 0 || /matrice|m4td|drone/i.test(String(d.device_model?.name || d.nickname || ""))) || null;
+    const relayEntry = devices.find((d) => /relay|o4/i.test(String(d.device_model?.name || d.nickname || ""))) || null;
     const isDock3 = /^D3-/i.test(String(p.name || ""));
-    await upsertDock({
+    const dockOnline = entry.online !== false;
+    const patch = {
       fh2_project_uuid: p.uuid,
       fh2_project_name: p.name,
       station_id: p.name,
       fh2_org_uuid: p.org_uuid || null,
       dock_sn: entry.gateway_sn || entry.sn || null,
-      aircraft_sn: entry.drone_sn || null,
-      operational_status: isDock3 ? (entry.online === false ? "OFFLINE" : "ONLINE") : "INACTIVE",
+      aircraft_sn: entry.drone_sn || droneEntry?.sn || null,
+      operational_status: isDock3 ? (dockOnline ? "ONLINE" : "OFFLINE") : "INACTIVE",
+      dock_active_status: isDock3 ? (dockOnline ? "AKTIF" : "TIDAK_AKTIF") : "TIDAK_AKTIF",
+      drone_active_status: droneEntry ? (droneEntry.online === false ? "TIDAK_AKTIF" : "AKTIF") : (entry.drone_sn ? (dockOnline ? "AKTIF" : "TIDAK_AKTIF") : "TIDAK_AKTIF"),
       last_synced_at: new Date().toISOString(),
-    });
+    };
+    if (relayEntry) {
+      patch.relay_present = true;
+      patch.relay_active_status = relayEntry.online === false ? "TIDAK_AKTIF" : "AKTIF";
+    }
+    await upsertDock(patch);
   }
 }
 

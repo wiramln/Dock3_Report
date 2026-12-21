@@ -85,15 +85,24 @@ Deno.serve(async (req) => {
 
       const devList: Array<Record<string, unknown>> = Array.isArray(devRes.data?.list) ? devRes.data.list : [];
       const dockEntry = devList.find((d) => d.gateway_sn || d.sn);
+      const droneEntry = devList.find((d) => d.domain === 0 || /matrice|m4td|drone/i.test(String((d.device_model as Record<string, unknown> | undefined)?.name ?? d.nickname ?? "")));
+      const relayEntry = devList.find((d) => /relay|o4/i.test(String((d.device_model as Record<string, unknown> | undefined)?.name ?? d.nickname ?? "")));
       if (dockEntry && dockRow?.id) {
         const dockSn = String(dockEntry.gateway_sn ?? dockEntry.sn ?? "");
-        const droneSn = dockEntry.drone_sn ? String(dockEntry.drone_sn) : null;
+        const droneSn = dockEntry.drone_sn ? String(dockEntry.drone_sn) : (droneEntry?.sn ? String(droneEntry.sn) : null);
+        const dockOnline = dockEntry.online !== false;
         const patch: Record<string, unknown> = {
           dock_sn: dockSn || null,
           aircraft_sn: droneSn,
-          operational_status: dockEntry.online === false ? "OFFLINE" : "ONLINE",
+          operational_status: dockOnline ? "ONLINE" : "OFFLINE",
+          dock_active_status: dockOnline ? "AKTIF" : "TIDAK_AKTIF",
+          drone_active_status: droneEntry ? (droneEntry.online === false ? "TIDAK_AKTIF" : "AKTIF") : (droneSn && dockOnline ? "AKTIF" : "TIDAK_AKTIF"),
           updated_at: nowIso,
         };
+        if (relayEntry) {
+          patch.relay_present = true;
+          patch.relay_active_status = relayEntry.online === false ? "TIDAK_AKTIF" : "AKTIF";
+        }
 
         if (dockSn) {
           // VERIFY_IN_APIFOX: GET /openapi/v2.0/device/{device_sn}/state (Thing Model)

@@ -129,6 +129,8 @@
 
         <!-- VIEW 1: OVERVIEW -->
         <section id="view-overview" class="section-stack">
+          <div id="device-health-banner" class="alert-banner hidden"></div>
+
           <div class="panel">
             <div id="kpi-strip" class="kpi-strip"></div>
           </div>
@@ -337,7 +339,8 @@
                     <th class="num">Ad-Hoc</th>
                     <th class="num">Dianggap Target</th>
                     <th class="num">Baterai &lt;94%</th>
-                    <th>Status IK Rev 03</th>
+                    <th>Catatan Kegiatan</th>
+                    <th>Alasan / Keterangan</th>
                     <th class="num">Skor Total</th>
                     <th>Rincian Bobot</th>
                   </tr>
@@ -354,8 +357,8 @@
             <article class="panel">
               <div class="panel-head">
                 <div>
-                  <h2>Proyeksi Maintenance Armada</h2>
-                  <p class="panel-note">Batas IK Rev 03: Baterai 400 cycle, Basic 500 jam (6 bln), Advanced 1.000 siklus (12 bln).</p>
+                  <h2>Catatan Device Maintenance &amp; Status Aset</h2>
+                  <p class="panel-note">Data dari menu Device Maintenance FlightHub 2: jadwal maintenance, cycle baterai tiap drone, jam terbang, hari aktif Dock/Drone, dan status aktif Dock/Drone/Relay.</p>
                 </div>
               </div>
               <div id="maintenance-forecast-list"></div>
@@ -364,13 +367,96 @@
             <article class="panel">
               <div class="panel-head">
                 <div>
-                  <h2>Profil Telemetri S3 &amp; MQTT</h2>
-                  <p class="panel-note">Contoh kurva baterai &amp; angin terhadap batas 94% dan 10 m/s.</p>
+                  <h2>Update Device Maintenance &amp; Status Perangkat</h2>
+                  <p class="panel-note">Perbarui jam terbang, hari aktif, cycle baterai, jadwal maintenance, dan peringatan aktif/nonaktif Dock, Drone, serta Relay.</p>
                 </div>
               </div>
-              <div id="telemetry-chart" class="chart-wrap"></div>
+              <form id="form-device-health" class="form-grid">
+                <div class="form-field span-full">
+                  <label for="dh-dock">Unit Dock</label>
+                  <select id="dh-dock" class="select" required></select>
+                </div>
+                <div class="form-field">
+                  <label for="dh-flight-hours">Jam Terbang Drone</label>
+                  <input id="dh-flight-hours" type="number" step="0.1" min="0" class="input tabular-nums" />
+                </div>
+                <div class="form-field">
+                  <label for="dh-batt-cycles">Cycle Baterai</label>
+                  <input id="dh-batt-cycles" type="number" min="0" class="input tabular-nums" />
+                </div>
+                <div class="form-field">
+                  <label for="dh-dock-days">Hari Aktif Dock</label>
+                  <input id="dh-dock-days" type="number" min="0" class="input tabular-nums" placeholder="Contoh: 210" />
+                </div>
+                <div class="form-field">
+                  <label for="dh-drone-days">Hari Aktif Drone</label>
+                  <input id="dh-drone-days" type="number" min="0" class="input tabular-nums" placeholder="Contoh: 210" />
+                </div>
+                <div class="form-field">
+                  <label for="dh-next-date">Proyeksi Tgl Maintenance</label>
+                  <input id="dh-next-date" type="date" class="input" />
+                </div>
+                <div class="form-field">
+                  <label for="dh-batt-note">Catatan Cycle Baterai</label>
+                  <input id="dh-batt-note" type="text" class="input" placeholder="Misal: Baterai A normal 210/400" />
+                </div>
+                <div class="form-field span-full">
+                  <label for="dh-mnt-note">Catatan Device Maintenance (FH2)</label>
+                  <input id="dh-mnt-note" type="text" class="input" placeholder="Catatan dari menu Device Maintenance FH2" />
+                </div>
+                <div class="form-field">
+                  <label for="dh-dock-status">Status Dock</label>
+                  <select id="dh-dock-status" class="select">
+                    <option value="AKTIF">Aktif</option>
+                    <option value="TIDAK_AKTIF">Tidak Aktif</option>
+                    <option value="MAINTENANCE">Maintenance</option>
+                  </select>
+                </div>
+                <div class="form-field">
+                  <label for="dh-dock-note">Catatan Dock</label>
+                  <input id="dh-dock-note" type="text" class="input" placeholder="Status aktif/nonaktif Dock" />
+                </div>
+                <div class="form-field">
+                  <label for="dh-drone-status">Status Drone</label>
+                  <select id="dh-drone-status" class="select">
+                    <option value="AKTIF">Aktif</option>
+                    <option value="TIDAK_AKTIF">Tidak Aktif</option>
+                    <option value="MAINTENANCE">Maintenance</option>
+                  </select>
+                </div>
+                <div class="form-field">
+                  <label for="dh-drone-note">Catatan Drone</label>
+                  <input id="dh-drone-note" type="text" class="input" placeholder="Status aktif/nonaktif Drone" />
+                </div>
+                <div class="form-field">
+                  <label for="dh-relay-status">Status Relay (O4)</label>
+                  <select id="dh-relay-status" class="select">
+                    <option value="AKTIF">Aktif</option>
+                    <option value="TIDAK_AKTIF">Tidak Aktif (Peringatan)</option>
+                    <option value="TIDAK_TERPASANG">Tidak Terpasang</option>
+                  </select>
+                </div>
+                <div class="form-field">
+                  <label for="dh-relay-note">Catatan Relay</label>
+                  <input id="dh-relay-note" type="text" class="input" placeholder="Status aktif/nonaktif Relay" />
+                </div>
+                <div class="span-full">
+                  <button type="submit" class="btn btn-primary">Simpan Device Maintenance &amp; Status</button>
+                  <p id="dh-feedback" class="feedback-line hidden"></p>
+                </div>
+              </form>
             </article>
           </div>
+
+          <article class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>Profil Telemetri S3 &amp; MQTT</h2>
+                <p class="panel-note">Contoh kurva baterai &amp; angin terhadap batas 94% dan 10 m/s.</p>
+              </div>
+            </div>
+            <div id="telemetry-chart" class="chart-wrap"></div>
+          </article>
 
           <div class="grid-2">
             <article class="panel">
@@ -475,10 +561,13 @@
 
         <!-- VIEW 5: REPORT STUDIO -->
         <section id="view-reports" class="section-stack hidden">
+          <div id="reports-ai-box" class="ai-box no-print"></div>
+
           <div class="no-print" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">
             <div class="subtabs" role="tablist">
               <button type="button" class="subtab" data-rtab="daily-pkg" aria-pressed="true">Laporan Harian (PDF Paket)</button>
               <button type="button" class="subtab" data-rtab="weekly-tbl" aria-pressed="false">Laporan Mingguan / Bulanan</button>
+              <button type="button" class="subtab" data-rtab="region-email" aria-pressed="false">Email Region Head</button>
               <button type="button" class="subtab" data-rtab="whatsapp" aria-pressed="false">Lapsit WhatsApp</button>
             </div>
             <div style="display:flex;flex-wrap:wrap;gap:8px;">
@@ -493,6 +582,55 @@
 
           <!-- Weekly / Monthly / 2-Monthly / Yearly Table (Adopting weekly screenshot structure + Maintenance & Compliance) -->
           <div id="rtab-weekly-tbl" class="report-sheet hidden"></div>
+
+          <!-- Weekly Email per Region Head (filtered table + AI analysis) -->
+          <div id="rtab-region-email" class="report-sheet hidden">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;">
+              <div>
+                <h2 style="margin:0;font-size:16px;">Format Email Laporan Mingguan per Region Head</h2>
+                <p class="panel-note">Difilter per Region lengkap dengan tabel mingguan, Catatan Kegiatan, alasan, dan analisis apa yang sudah dilakukan serta perbaikan ke depan.</p>
+              </div>
+              <div style="display:flex;flex-wrap:wrap;gap:8px;">
+                <button id="btn-gen-region-ai" type="button" class="btn btn-accent btn-sm">Generate Analisis Region</button>
+                <button id="btn-copy-email-html" type="button" class="btn btn-sm">Salin HTML</button>
+                <button id="btn-copy-email-text" type="button" class="btn btn-sm">Salin Teks</button>
+                <a id="btn-mailto-region" href="mailto:" class="btn btn-sm">Buka Draft Email</a>
+                <button id="btn-download-eml" type="button" class="btn btn-primary btn-sm">Unduh .eml</button>
+              </div>
+            </div>
+
+            <form id="form-region-head" class="form-grid" style="margin-bottom:16px;">
+              <div class="form-field">
+                <label for="rh-region">Pilih Region</label>
+                <select id="rh-region" class="select">
+                  <option value="Region 1 THIP Sumatera">Region 1 THIP Sumatera</option>
+                  <option value="Region 2 THIP Sumatera">Region 2 THIP Sumatera</option>
+                  <option value="Region 1 Non-THIP Sumatera">Region 1 Non-THIP Sumatera</option>
+                  <option value="Region Kalbar A">Region Kalbar A</option>
+                  <option value="Region Kalbar B">Region Kalbar B</option>
+                </select>
+              </div>
+              <div class="form-field">
+                <label for="rh-name">Nama Region Head</label>
+                <input id="rh-name" type="text" class="input" placeholder="Nama lengkap Region Head" />
+              </div>
+              <div class="form-field">
+                <label for="rh-email">Email Region Head</label>
+                <input id="rh-email" type="email" class="input" placeholder="nama@kpnplantation.com" />
+              </div>
+              <div class="form-field">
+                <label for="rh-cc">CC Email (pisahkan koma)</label>
+                <input id="rh-cc" type="text" class="input" placeholder="gm@kpnplantation.com, ..." />
+              </div>
+              <div class="span-full" style="display:flex;align-items:center;gap:12px;">
+                <button type="submit" class="btn btn-sm">Simpan Penerima Region</button>
+                <p id="rh-feedback" class="feedback-line hidden"></p>
+              </div>
+            </form>
+
+            <div class="panel-note" style="margin-bottom:6px;">Subjek: <strong id="email-subject-preview">-</strong></div>
+            <div id="region-email-preview" class="email-preview-frame"></div>
+          </div>
 
           <!-- WhatsApp Lapsit -->
           <div id="rtab-whatsapp" class="report-sheet hidden">
@@ -630,6 +768,34 @@
                   </tr>
                 </thead>
                 <tbody id="roster-tbody"></tbody>
+              </table>
+            </div>
+          </article>
+
+          <article id="airdata-panel" class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>Integrasi AirData UAV (MQTT Bridge FH2)</h2>
+                <p class="panel-note">FlightHub 2 MQTT Bridge diarahkan langsung ke broker AirData. Data Dock3_Report tetap disinkronkan melalui OpenAPI V2.0 &amp; S3 Sync.</p>
+              </div>
+            </div>
+            <div class="airdata-callout" style="margin-bottom:14px;">
+              <strong>Parameter Resmi AirData pada FlightHub 2</strong> (My Organization &gt; FlightHub Sync &gt; Device Information Synchronization):<br />
+              Host: <code>mqtt01-us.airdata.com</code> | Port: <code>1883</code> | Protocol: MQTT TCP<br />
+              Catatan Keamanan: <em>Auto Upload Token</em> dan password akun AirData hanya dimasukkan di antarmuka FlightHub 2, tidak disimpan di Dock3_Report. Verifikasi log setelah penerbangan selesai di AirData menu <strong>MY LOGS &gt; FLIGHTS</strong>.
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Unit / Site</th>
+                    <th>Station ID FH2</th>
+                    <th>Label / Email Akun Pilot AirData</th>
+                    <th>Status Forwarding</th>
+                    <th>Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="airdata-tbody"></tbody>
               </table>
             </div>
           </article>

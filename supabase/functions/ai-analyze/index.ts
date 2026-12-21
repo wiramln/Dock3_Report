@@ -5,7 +5,15 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { CORS_HEADERS, jsonResponse } from "../_shared/fh2.ts";
 
+interface DeviceAlertInput {
+  site: string;
+  device: string;
+  status: string;
+  note?: string;
+}
+
 interface MetricsInput {
+  scope?: "overall" | "region" | "unit";
   horizon: "daily" | "weekly" | "monthly" | "bimonthly" | "yearly";
   periodStart: string;
   periodEnd: string;
@@ -33,6 +41,7 @@ interface MetricsInput {
   maxBatteryCycles?: number | null;
   maxFlightHours?: number | null;
   avgScorePct?: number | null;
+  deviceAlerts?: DeviceAlertInput[];
   remarks?: string[];
 }
 
@@ -68,17 +77,28 @@ function buildRuleBased(m: MetricsInput) {
     findings.push(`Jam terbang kumulatif mencapai ${m.maxFlightHours}/500 jam menuju servis Basic 6 bulan.`);
     actions.push("Siapkan jadwal lockout bersama GIS HO dan Maintenance Engineer untuk servis Basic.");
   }
+  if (Array.isArray(m.deviceAlerts) && m.deviceAlerts.length > 0) {
+    findings.push(`Terdapat ${m.deviceAlerts.length} peringatan status perangkat (Dock/Drone/Relay tidak aktif).`);
+    actions.push(`Tindak lanjuti perangkat tidak aktif: ${m.deviceAlerts.slice(0, 3).map((a) => `${a.site} (${a.device})`).join(", ")}.`);
+  }
   if (!findings.length) {
-    findings.push("Seluruh indikator utama berada di dalam ambang operasional IK Rev 03.");
-    actions.push("Pertahankan disiplin jadwal rutin dan pantau kestabilan Starlink serta status baterai harian.");
+    findings.push("Seluruh indikator utama dan status perangkat berada dalam batas normal.");
+    actions.push("Pertahankan disiplin jadwal rutin dan pantau kestabilan Starlink, Relay, serta status baterai harian.");
   }
 
+  const scopePrefix = m.scope === "overall"
+    ? "Summary Operasional Keseluruhan"
+    : m.scope === "region"
+      ? `Region ${m.unitLabel}`
+      : m.unitLabel;
+
   const complianceNote = deficit === 0 && m.batteryViolations === 0
-    ? `Target minimum ${m.targetMinFlights} penerbangan terpenuhi tanpa pelanggaran baterai (skor rata-rata: ${m.avgScorePct ?? "-"}%).`
-    : `Perlu evaluasi kepatuhan: kekurangan ${deficit} misi, pelanggaran baterai ${m.batteryViolations} kali (skor rata-rata: ${m.avgScorePct ?? "-"}%).`;
+    ? `${scopePrefix}: target minimum ${m.targetMinFlights} penerbangan terpenuhi tanpa pelanggaran baterai (skor rata-rata: ${m.avgScorePct ?? "-"}%).`
+    : `${scopePrefix}: perlu evaluasi dengan kekurangan ${deficit} misi, pelanggaran baterai ${m.batteryViolations} kali (skor rata-rata: ${m.avgScorePct ?? "-"}%).`;
 
   return {
     engine: "RULE_BASED_FALLBACK" as const,
+    scope: m.scope ?? "unit",
     what_happened: whatHappened,
     key_findings_json: findings,
     action_items_json: actions,
@@ -91,7 +111,7 @@ async function callGemini(apiKey: string, m: MetricsInput) {
 Tulis analisis dalam Bahasa Indonesia yang ringkas, faktual, tanpa karakter em dash, tanpa emoji, dan hanya berdasarkan angka berikut (jangan mengarang angka baru):
 ${JSON.stringify(m)}
 Keluarkan JSON murni dengan kunci:
-{"what_happened":"string","key_findings_json":["string"],"action_items_json":["string"],"compliance_note":"string"}`;
+{"what_happened":"string (apa yang sudah dilakukan/terjadi)","key_findings_json":["string"],"action_items_json":["string (perbaikan ke depan)"],"compliance_note":"string"}`;
 
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
