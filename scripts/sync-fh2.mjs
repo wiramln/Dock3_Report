@@ -86,26 +86,31 @@ for (const p of list) {
   console.log(`- ${p.name} (${p.uuid}) | devices: ${devices.length}`);
 
   if (!isDryRun && serviceKey) {
-    const entry = devices.find((d) => d.gateway_sn || d.sn) || {};
-    const droneEntry = devices.find((d) => d.domain === 0 || /matrice|m4td|drone/i.test(String(d.device_model?.name || d.nickname || ""))) || null;
-    const relayEntry = devices.find((d) => /relay|o4/i.test(String(d.device_model?.name || d.nickname || ""))) || null;
+    const pair = devices.find((d) => d.gateway?.sn || d.gateway_sn || d.sn) || {};
+    const gw = pair.gateway || pair;
+    const dr = pair.drone || null;
+    const relayPair = devices.find((d) => /relay|o4|ground station/i.test(String(d.gateway?.device_model?.name || d.gateway?.callsign || ""))) || null;
     const isDock3 = /^D3-/i.test(String(p.name || ""));
-    const dockOnline = entry.online !== false;
+    const dockOnline = typeof gw.device_online_status === "boolean" ? gw.device_online_status : gw.online !== false;
+    const droneSn = dr?.sn || pair.drone_sn || null;
+    const droneOnline = dr && typeof dr.device_online_status === "boolean" ? dr.device_online_status : Boolean(droneSn && dockOnline);
     const patch = {
       fh2_project_uuid: p.uuid,
       fh2_project_name: p.name,
       station_id: p.name,
       fh2_org_uuid: p.org_uuid || null,
-      dock_sn: entry.gateway_sn || entry.sn || null,
-      aircraft_sn: entry.drone_sn || droneEntry?.sn || null,
+      dock_sn: gw.sn || pair.gateway_sn || null,
+      aircraft_sn: droneSn,
       operational_status: isDock3 ? (dockOnline ? "ONLINE" : "OFFLINE") : "INACTIVE",
       dock_active_status: isDock3 ? (dockOnline ? "AKTIF" : "TIDAK_AKTIF") : "TIDAK_AKTIF",
-      drone_active_status: droneEntry ? (droneEntry.online === false ? "TIDAK_AKTIF" : "AKTIF") : (entry.drone_sn ? (dockOnline ? "AKTIF" : "TIDAK_AKTIF") : "TIDAK_AKTIF"),
+      drone_active_status: droneOnline ? "AKTIF" : "TIDAK_AKTIF",
       last_synced_at: new Date().toISOString(),
     };
-    if (relayEntry) {
+    if (relayPair) {
+      const rgw = relayPair.gateway || relayPair;
+      const relayOnline = typeof rgw.device_online_status === "boolean" ? rgw.device_online_status : rgw.online !== false;
       patch.relay_present = true;
-      patch.relay_active_status = relayEntry.online === false ? "TIDAK_AKTIF" : "AKTIF";
+      patch.relay_active_status = relayOnline ? "AKTIF" : "TIDAK_AKTIF";
     }
     await upsertDock(patch);
   }

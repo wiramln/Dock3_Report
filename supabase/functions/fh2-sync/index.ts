@@ -84,24 +84,43 @@ Deno.serve(async (req) => {
       }
 
       const devList: Array<Record<string, unknown>> = Array.isArray(devRes.data?.list) ? devRes.data.list : [];
-      const dockEntry = devList.find((d) => d.gateway_sn || d.sn);
-      const droneEntry = devList.find((d) => d.domain === 0 || /matrice|m4td|drone/i.test(String((d.device_model as Record<string, unknown> | undefined)?.name ?? d.nickname ?? "")));
-      const relayEntry = devList.find((d) => /relay|o4/i.test(String((d.device_model as Record<string, unknown> | undefined)?.name ?? d.nickname ?? "")));
-      if (dockEntry && dockRow?.id) {
-        const dockSn = String(dockEntry.gateway_sn ?? dockEntry.sn ?? "");
-        const droneSn = dockEntry.drone_sn ? String(dockEntry.drone_sn) : (droneEntry?.sn ? String(droneEntry.sn) : null);
-        const dockOnline = dockEntry.online !== false;
+      const pairEntry = devList.find((d) => {
+        const gw = d.gateway as Record<string, unknown> | undefined;
+        return Boolean(gw?.sn || d.gateway_sn || d.sn);
+      });
+      const relayPair = devList.find((d) => {
+        const gw = d.gateway as Record<string, unknown> | undefined;
+        const modelName = String(((gw?.device_model ?? d.device_model) as Record<string, unknown> | undefined)?.name ?? gw?.callsign ?? "");
+        return /relay|o4|ground station/i.test(modelName);
+      });
+
+      if (pairEntry && dockRow?.id) {
+        const gw = (pairEntry.gateway as Record<string, unknown> | undefined) ?? pairEntry;
+        const dr = (pairEntry.drone as Record<string, unknown> | undefined) ?? null;
+        const dockSn = String(gw.sn ?? pairEntry.gateway_sn ?? "");
+        const droneSn = dr?.sn ? String(dr.sn) : (pairEntry.drone_sn ? String(pairEntry.drone_sn) : null);
+        const dockOnline = typeof gw.device_online_status === "boolean"
+          ? gw.device_online_status
+          : gw.online !== false;
+        const droneOnline = dr && typeof dr.device_online_status === "boolean"
+          ? dr.device_online_status
+          : Boolean(droneSn && dockOnline);
+
         const patch: Record<string, unknown> = {
           dock_sn: dockSn || null,
           aircraft_sn: droneSn,
-          operational_status: dockOnline ? "ONLINE" : "OFFLINE",
-          dock_active_status: dockOnline ? "AKTIF" : "TIDAK_AKTIF",
-          drone_active_status: droneEntry ? (droneEntry.online === false ? "TIDAK_AKTIF" : "AKTIF") : (droneSn && dockOnline ? "AKTIF" : "TIDAK_AKTIF"),
+          operational_status: isDock3 ? (dockOnline ? "ONLINE" : "OFFLINE") : "INACTIVE",
+          dock_active_status: isDock3 ? (dockOnline ? "AKTIF" : "TIDAK_AKTIF") : "TIDAK_AKTIF",
+          drone_active_status: droneOnline ? "AKTIF" : "TIDAK_AKTIF",
           updated_at: nowIso,
         };
-        if (relayEntry) {
+        if (relayPair) {
+          const rgw = (relayPair.gateway as Record<string, unknown> | undefined) ?? relayPair;
+          const relayOnline = typeof rgw.device_online_status === "boolean"
+            ? rgw.device_online_status
+            : rgw.online !== false;
           patch.relay_present = true;
-          patch.relay_active_status = relayEntry.online === false ? "TIDAK_AKTIF" : "AKTIF";
+          patch.relay_active_status = relayOnline ? "AKTIF" : "TIDAK_AKTIF";
         }
 
         if (dockSn) {
@@ -132,6 +151,38 @@ Deno.serve(async (req) => {
         }
 
         await supabase.from("docks").update(patch).eq("id", dockRow.id);
+      }
+
+      // Confirmed live: GET /openapi/v2.0/wayline returns { list: [{ id, name, ... }] }
+      if (isDock3 && dockRow?.id) {
+        const wlRes = await fh2Request(baseUrl, "/openapi/v2.0/wayline?page=1&page_size=100", {
+          token: fh2Token,
+          projectUuid: uuid,
+        });
+        if (wlRes.ok && Array.isArray(wlRes.data?.list)) {
+          for (const wl of wlRes.data.list as Array<Record<string, unknown>>) {
+            const wlId = String(wl.id ?? "");
+            const wlName = String(wl.name ?? wlId);
+            if (!wlId) continue;
+            const upper = wlName.toUpperCase();
+            const fungsi = /(^|[^A-Z0-9])SC([0-9_-]|$)/.test(upper)
+              ? "SECURITY_PATROL"
+              : /(^|[^A-Z0-9])FP([0-9_-]|$)/.test(upper)
+                ? "FIRE_PATROL"
+                : "AD_HOC";
+            await supabase.from("flight_routes").upsert(
+              {
+                dock_id: dockRow.id,
+                fh2_wayline_id: wlId,
+                route_code: wlName,
+                route_name: wlName,
+                fungsi,
+                updated_at: nowIso,
+              },
+              { onConflict: "fh2_wayline_id" },
+            );
+          }
+        }
       }
     }
 

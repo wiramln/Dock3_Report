@@ -103,30 +103,74 @@ console.log("\n=== GET /openapi/v2.0/project/device ===");
 console.log(`HTTP ${devRes.httpStatus} | code=${devRes.code} | msg=${devRes.message}`);
 console.log(trimSample(summarize(devRes.data)));
 
+async function fh2Post(path, projectUuid, payload) {
+  const headers = {
+    "X-User-Token": token,
+    "X-Language": "en",
+    "X-Request-Id": crypto.randomUUID(),
+    "Content-Type": "application/json",
+  };
+  if (projectUuid) headers["X-Project-Uuid"] = projectUuid;
+
+  try {
+    const res = await fetch(`${baseUrl}${path}`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload || {}),
+    });
+    const text = await res.text();
+    let body = null;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      body = null;
+    }
+    return {
+      httpStatus: res.status,
+      code: body?.code ?? null,
+      message: body?.message ?? (text ? text.slice(0, 120) : ""),
+      data: body?.data ?? null,
+    };
+  } catch (err) {
+    return { httpStatus: 0, code: "FETCH_ERR", message: err.message, data: null };
+  }
+}
+
 const devList = Array.isArray(devRes.data?.list) ? devRes.data.list : [];
-const firstDock = devList.find((d) => d.gateway_sn || d.sn) || {};
-const dockSn = firstDock.gateway_sn || firstDock.sn || "";
-const droneSn = firstDock.drone_sn || "";
+const firstPair = devList.find((d) => d.gateway?.sn || d.gateway_sn || d.sn) || {};
+const dockSn = firstPair.gateway?.sn || firstPair.gateway_sn || firstPair.sn || "";
+const droneSn = firstPair.drone?.sn || firstPair.drone_sn || "";
 console.log(`\nDetected dockSn="${dockSn}" droneSn="${droneSn}"`);
 
-// Candidate read-only OpenAPI V2.0 endpoints (VERIFY_IN_APIFOX).
-const candidates = [
+// Candidate read-only OpenAPI V2.0 GET endpoints (VERIFY_IN_APIFOX).
+const getCandidates = [
   dockSn ? `/openapi/v2.0/device/${encodeURIComponent(dockSn)}/state` : null,
   droneSn ? `/openapi/v2.0/device/${encodeURIComponent(droneSn)}/state` : null,
-  "/openapi/v2.0/flight-task?page=1&page_size=5",
-  "/openapi/v2.0/flight-record?page=1&page_size=5",
-  "/openapi/v2.0/flight-records?page=1&page_size=5",
-  "/openapi/v2.0/wayline?page=1&page_size=5",
-  "/openapi/v2.0/alert?page=1&page_size=5",
-  "/openapi/v2.0/ai-alert?page=1&page_size=5",
-  "/openapi/v2.0/event?page=1&page_size=5",
-  dockSn ? `/openapi/v2.0/device/${encodeURIComponent(dockSn)}/hms?page=1&page_size=5` : null,
-  "/openapi/v2.0/device/hms?page=1&page_size=5",
+  dockSn ? `/openapi/v2.0/device/hms?device_sn=${encodeURIComponent(dockSn)}&page=1&page_size=5` : null,
+  "/openapi/v2.0/flight-tasks?page=1&page_size=5",
+  "/openapi/v2.0/flight-task/list?page=1&page_size=5",
+  "/openapi/v2.0/flight-task/page?page=1&page_size=5",
+  "/openapi/v2.0/flight-task/records?page=1&page_size=5",
+  "/openapi/v2.0/topologies/history?page=1&page_size=5",
 ].filter(Boolean);
 
-for (const path of candidates) {
+for (const path of getCandidates) {
   const r = await fh2Get(path, target.uuid);
   console.log(`\n=== GET ${path} ===`);
+  console.log(`HTTP ${r.httpStatus} | code=${r.code} | msg=${r.message}`);
+  if (r.httpStatus === 200 && r.code === 0 && r.data !== null) {
+    console.log(trimSample(summarize(r.data)));
+  }
+}
+
+// Also test POST list query style used by some FH2 V2.0 endpoints.
+const postCandidates = [
+  { path: "/openapi/v2.0/flight-task/list", body: { page: 1, page_size: 5 } },
+  { path: "/openapi/v2.0/flight-tasks/list", body: { page: 1, page_size: 5 } },
+];
+for (const c of postCandidates) {
+  const r = await fh2Post(c.path, target.uuid, c.body);
+  console.log(`\n=== POST ${c.path} ===`);
   console.log(`HTTP ${r.httpStatus} | code=${r.code} | msg=${r.message}`);
   if (r.httpStatus === 200 && r.code === 0 && r.data !== null) {
     console.log(trimSample(summarize(r.data)));
