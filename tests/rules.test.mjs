@@ -155,7 +155,7 @@ test("computeActiveDays prefers explicit override and computes from activation d
   assert.equal(computeActiveDays(null, null, "2026-12-16"), null);
 });
 
-test("buildDeviceHealthAlerts flags inactive Dock, Drone, and Relay", () => {
+test("buildDeviceHealthAlerts flags inactive Dock and Relay, ignores docked Drone", () => {
   const alerts = buildDeviceHealthAlerts({
     id: "d-1",
     site_code: "GAN3",
@@ -166,9 +166,8 @@ test("buildDeviceHealthAlerts flags inactive Dock, Drone, and Relay", () => {
     relay_active_status: "TIDAK_AKTIF",
     relay_active_note: "Relay offline",
   });
-  assert.equal(alerts.length, 2);
-  assert.equal(alerts[0].device, "Drone");
-  assert.equal(alerts[1].device, "Relay");
+  assert.equal(alerts.length, 1);
+  assert.equal(alerts[0].device, "Relay");
 });
 
 test("buildRuleBasedAnalysis supports overall and region scopes with deviceAlerts", () => {

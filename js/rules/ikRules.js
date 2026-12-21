@@ -245,7 +245,8 @@ export function computeActiveDays(activatedAt, overrideDays = null, referenceDat
 }
 
 /**
- * Returns warning entries whenever a Dock, Drone, or Relay is marked inactive.
+ * Returns warning entries whenever a Dock or Relay is marked inactive.
+ * Inactive Drone status is ignored because DJI Dock 3 automatically powers down the aircraft when docked.
  */
 export function buildDeviceHealthAlerts(dock) {
   if (!dock) return [];
@@ -258,15 +259,6 @@ export function buildDeviceHealthAlerts(dock) {
       device: "Dock",
       status: "TIDAK_AKTIF",
       note: dock.dock_active_note || "Dock tidak aktif / offline.",
-    });
-  }
-  if (dock.drone_active_status === "TIDAK_AKTIF") {
-    alerts.push({
-      dock_id: dock.id,
-      site,
-      device: "Drone",
-      status: "TIDAK_AKTIF",
-      note: dock.drone_active_note || "Drone tidak aktif atau link terputus.",
     });
   }
   if (dock.relay_present !== false && dock.relay_active_status === "TIDAK_AKTIF") {
