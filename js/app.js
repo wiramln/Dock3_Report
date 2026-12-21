@@ -606,55 +606,74 @@ function renderReports(docks, complianceMap, metrics, analysis) {
 
     <div class="ai-box" id="report-daily-ai"></div>
 
-    <div class="table-wrap">
-      <table class="kpn-table">
-        <thead>
-          <tr>
-            <th rowspan="2">No</th>
-            ${docks.length > 1 ? `<th rowspan="2">PT</th>` : ""}
-            <th rowspan="2">Mission ID</th>
-            <th rowspan="2">Waktu</th>
-            <th rowspan="2">Fungsi</th>
-            <th rowspan="2">Durasi (Min)</th>
-            <th rowspan="2">Rute</th>
-            <th rowspan="2">Jarak (km)</th>
-            <th rowspan="2">Tinggi (m)</th>
-            <th rowspan="2">Status</th>
-            <th colspan="2">Baterai (%)</th>
-            <th rowspan="2">Temuan</th>
-            <th rowspan="2">Keterangan</th>
-          </tr>
-          <tr>
-            <th>Take Off</th>
-            <th>Landing</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${dailyMsns.map((m, i) => {
-            const detCount = dailyDets.filter((x) => x.mission_id === m.mission_id).length;
-            const battErr = typeof m.takeoff_battery_pct === "number" && m.takeoff_battery_pct < 94;
-            const dObj = state.docks.find((d) => d.id === m.dock_id);
-            const ketText = buildMissionRemarkId(m);
-            return `<tr>
-              <td class="num">${i + 1}</td>
-              ${docks.length > 1 ? `<td>${escapeHtml(dObj?.pt_name || "-")}</td>` : ""}
-              <td class="tabular-nums">${escapeHtml(m.mission_id)}</td>
-              <td class="tabular-nums">${escapeHtml(m.start_time || "-")} - ${escapeHtml(m.end_time || "-")}</td>
-              <td>${escapeHtml(FUNGSI_LABELS[m.fungsi] || m.fungsi)}</td>
-              <td class="num">${m.duration_min ?? "-"}</td>
-              <td>${escapeHtml(m.route_code || "-")}</td>
-              <td class="num">${m.distance_km ?? "-"}</td>
-              <td class="num">${m.altitude_m ?? "-"}</td>
-              <td>${escapeHtml(getMissionDisplayStatus(m))}</td>
-              <td class="num ${battErr ? "text-err" : ""}">${m.takeoff_battery_pct ?? "-"}</td>
-              <td class="num">${m.landing_battery_pct ?? "-"}</td>
-              <td class="num">${detCount}</td>
-              <td>${escapeHtml(ketText)}</td>
-            </tr>`;
-          }).join("") || `<tr><td colspan="${docks.length > 1 ? 14 : 13}" class="empty-state">Tidak ada log misi pada tanggal ${escapeHtml(state.date)}.</td></tr>`}
-        </tbody>
-      </table>
-    </div>
+    ${(() => {
+      const grouped = new Map();
+      for (const m of dailyMsns) {
+        const dObj = state.docks.find((d) => d.id === m.dock_id);
+        const stId = dObj?.station_id || dObj?.fh2_project_name || dObj?.site_code || "Tanpa Station ID";
+        if (!grouped.has(stId)) grouped.set(stId, []);
+        grouped.get(stId).push(m);
+      }
+      const stationEntries = Array.from(grouped.entries()).sort(([a], [b]) => a.localeCompare(b));
+      if (!stationEntries.length) {
+        return `<div class="table-wrap">
+          <table class="kpn-table">
+            <tbody>
+              <tr><td class="empty-state">Tidak ada log misi pada tanggal ${escapeHtml(state.date)}.</td></tr>
+            </tbody>
+          </table>
+        </div>`;
+      }
+      return stationEntries.map(([stId, msns]) => `
+        <div style="margin-bottom:14px;">
+          <h3 style="margin:6px 0 8px;font-size:14px;">Station ID: ${escapeHtml(stId)} <span class="text-muted" style="font-weight:400;">(${msns.length} misi)</span></h3>
+          <div class="table-wrap">
+            <table class="kpn-table">
+              <thead>
+                <tr>
+                  <th rowspan="2">No</th>
+                  <th rowspan="2">Waktu</th>
+                  <th rowspan="2">Fungsi</th>
+                  <th rowspan="2">Durasi (Min)</th>
+                  <th rowspan="2">Rute</th>
+                  <th rowspan="2">Jarak (km)</th>
+                  <th rowspan="2">Tinggi (m)</th>
+                  <th rowspan="2">Status</th>
+                  <th colspan="2">Baterai (%)</th>
+                  <th rowspan="2">Temuan</th>
+                  <th rowspan="2">Keterangan</th>
+                </tr>
+                <tr>
+                  <th>Take Off</th>
+                  <th>Landing</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${msns.map((m, i) => {
+                  const detCount = dailyDets.filter((x) => x.mission_id === m.mission_id).length;
+                  const battErr = typeof m.takeoff_battery_pct === "number" && m.takeoff_battery_pct < 94;
+                  const ketText = buildMissionRemarkId(m);
+                  return `<tr>
+                    <td class="num">${i + 1}</td>
+                    <td class="tabular-nums">${escapeHtml(m.start_time || "-")} - ${escapeHtml(m.end_time || "-")}</td>
+                    <td>${escapeHtml(FUNGSI_LABELS[m.fungsi] || m.fungsi)}</td>
+                    <td class="num">${m.duration_min ?? "-"}</td>
+                    <td>${escapeHtml(m.route_code || "-")}</td>
+                    <td class="num">${m.distance_km ?? "-"}</td>
+                    <td class="num">${m.altitude_m ?? "-"}</td>
+                    <td>${escapeHtml(getMissionDisplayStatus(m))}</td>
+                    <td class="num ${battErr ? "text-err" : ""}">${m.takeoff_battery_pct ?? "-"}</td>
+                    <td class="num">${m.landing_battery_pct ?? "-"}</td>
+                    <td class="num">${detCount}</td>
+                    <td>${escapeHtml(ketText)}</td>
+                  </tr>`;
+                }).join("")}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `).join("");
+    })()}
 
     <div>
       <h3 style="margin:6px 0 8px;font-size:14px;">Status Perangkat, Maintenance &amp; Catatan Kegiatan (${escapeHtml(state.date)})</h3>
