@@ -7,6 +7,7 @@ import {
   computeActiveDays,
   buildDeviceHealthAlerts,
   buildMissionRemarkId,
+  getMissionDisplayStatus,
 } from "../js/rules/ikRules.js";
 import { aggregateWeeklyRows, buildRegionHeadEmail } from "../js/services/reportEngine.js";
 import {
@@ -255,5 +256,15 @@ test("aggregateWeeklyRows includes ptName from dock record", () => {
   const sun = rows.find((r) => r.site === "SUN");
   assert.ok(sun);
   assert.equal(sun.ptName, sun.dock.pt_name || "-");
+});
+
+test("getMissionDisplayStatus distinguishes Terjadwal, Persiapan, Berjalan, Hold, and Batal", () => {
+  assert.equal(getMissionDisplayStatus({ status: "Hold", raw_payload: { status: 0 } }), "Terjadwal");
+  assert.equal(getMissionDisplayStatus({ status: "Hold", raw_payload: { status: 9 } }), "Persiapan");
+  assert.equal(getMissionDisplayStatus({ status: "Hold", raw_payload: { status: 2 } }), "Berjalan");
+  assert.equal(getMissionDisplayStatus({ status: "Hold", raw_payload: { status: 3 } }), "Hold");
+  assert.equal(getMissionDisplayStatus({ status: "Cancel", raw_payload: { status: 4 } }), "Batal");
+  assert.equal(getMissionDisplayStatus({ status: "Selesai", raw_payload: { status: 5 } }), "Selesai");
+  assert.equal(getMissionDisplayStatus({ status: "RTH", raw_payload: { status: 8 } }), "RTH");
 });
 

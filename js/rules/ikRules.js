@@ -328,6 +328,25 @@ export function buildMissionRemarkId(mission = {}) {
   return rawRemark;
 }
 
+/**
+ * Returns an accurate Indonesian display label for a mission's status,
+ * distinguishing FH2 scheduled (0 waiting / 9 preparing) and live (2 executing)
+ * missions from paused/hold (3) missions without changing DB constraints.
+ */
+export function getMissionDisplayStatus(mission = {}) {
+  const status = String(mission.status || "");
+  const rawStatus = mission.raw_payload?.status;
+  if (status === "Hold" && rawStatus !== null && rawStatus !== undefined && rawStatus !== "") {
+    const n = Number(rawStatus);
+    if (n === 0) return "Terjadwal";
+    if (n === 9) return "Persiapan";
+    if (n === 2) return "Berjalan";
+    if (n === 3) return "Hold";
+  }
+  if (status === "Cancel") return "Batal";
+  return status || "-";
+}
+
 export function getHorizonDays(horizon) {
   if (horizon === "daily") return 1;
   if (horizon === "weekly") return 7;

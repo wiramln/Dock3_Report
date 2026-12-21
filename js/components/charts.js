@@ -36,7 +36,7 @@ export function renderFlightsBarChart(container, series, minThreshold, threshold
     const yFp = ySc - hFp;
     const yAd = yFp - hAd;
     const yFail = yAd - hFail;
-    const tip = `${s.label}: SC ${s.sc}, FP ${s.fp}, Ad-Hoc ${s.adhoc}, RTH/Batal ${s.fail}`;
+    const tip = `${s.label}: SC ${s.sc}, FP ${s.fp}, Ad-Hoc ${s.adhoc}, Terjadwal/Berjalan/Batal ${s.fail}`;
     return `<g>
       <title>${tip}</title>
       <rect x="${x}" y="${ySc}" width="${bw}" height="${hSc}" fill="#111827"/>

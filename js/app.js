@@ -10,6 +10,7 @@ import {
   computeActiveDays,
   buildDeviceHealthAlerts,
   buildMissionRemarkId,
+  getMissionDisplayStatus,
   getHorizonDays,
 } from "./rules/ikRules.js";
 import {
@@ -383,7 +384,7 @@ function renderOverview(docks, complianceMap, metrics) {
   const kpis = [
     { label: "Target Min. (3/hari)", value: metrics.targetMinFlights, sub: `Memenuhi: ${metrics.effectiveFlown}` },
     { label: "Skor Evaluasi", value: `${metrics.avgScorePct}%`, sub: `Rata-rata ${docks.length} unit` },
-    { label: "FP / SC / Ad-Hoc", value: `${metrics.fpFlown} / ${metrics.scFlown} / ${metrics.adhocFlown}`, sub: `Selesai: ${metrics.doneCount}, RTH: ${metrics.rthCount}` },
+    { label: "FP / SC / Ad-Hoc", value: `${metrics.fpFlown} / ${metrics.scFlown} / ${metrics.adhocFlown}`, sub: `Selesai: ${metrics.doneCount}, RTH: ${metrics.rthCount}${metrics.holdCount ? `, Proses/Jadwal: ${metrics.holdCount}` : ""}` },
     { label: "Baterai <94%", value: metrics.batteryViolations, sub: metrics.batteryViolations ? "Pelanggaran" : "Aman" },
     { label: "Deteksi AI", value: metrics.aiTotal, sub: `Api ${metrics.aiHotspot} | Keamanan ${metrics.aiSecurity}` },
     { label: "Unit Online", value: `${online}/${docks.length}`, sub: devAlerts.length ? `${devAlerts.length} peringatan perangkat` : "Semua aktif" },
@@ -644,7 +645,7 @@ function renderReports(docks, complianceMap, metrics, analysis) {
               <td>${escapeHtml(m.route_code || "-")}</td>
               <td class="num">${m.distance_km ?? "-"}</td>
               <td class="num">${m.altitude_m ?? "-"}</td>
-              <td>${escapeHtml(m.status)}</td>
+              <td>${escapeHtml(getMissionDisplayStatus(m))}</td>
               <td class="num ${battErr ? "text-err" : ""}">${m.takeoff_battery_pct ?? "-"}</td>
               <td class="num">${m.landing_battery_pct ?? "-"}</td>
               <td class="num">${detCount}</td>
