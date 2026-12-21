@@ -52,17 +52,10 @@ const weekAgoSec = Math.floor(weekAgoMs / 1000);
 console.log(`Probing flight-task/list for ${target.name} (${target.uuid})`);
 
 const queries = [
-  `/openapi/v2.0/flight-task/list?page=1&page_size=10&begin_at=${weekAgoMs}&end_at=${nowMs}`,
-  `/openapi/v2.0/flight-task/list?page=1&page_size=10&begin_at=${weekAgoSec}&end_at=${nowSec}`,
-  `/openapi/v2.0/flight-task/list?page=1&page_size=10&start_time=${weekAgoMs}&end_time=${nowMs}`,
-  `/openapi/v2.0/flight-task/list?page=1&page_size=10&status=ok`,
-  `/openapi/v2.0/flight-task/list?page=1&page_size=10&status=done`,
-  `/openapi/v2.0/flight-task/list?page=1&page_size=10&status=completed`,
-  `/openapi/v2.0/flight-task/list?page=1&page_size=10&status=finished`,
-  `/openapi/v2.0/flight-task/list?page=1&page_size=10&task_status=ok`,
-  `/openapi/v2.0/flight-task/list?page=1&page_size=10&task_type=wayline`,
-  `/openapi/v2.0/flight-task/list?page=1&page_size=10&order_type=desc`,
-  `/openapi/v2.0/flight-task/list?page=1&page_size=10&filter_status=0,1,2,3,4,5,6`,
+  ...Array.from({ length: 10 }, (_, i) => `/openapi/v2.0/flight-task/list?page=1&page_size=5&status=${i}`),
+  `/openapi/v2.0/flight-task/list?page=1&page_size=5&status=2&begin_at=${weekAgoMs}&end_at=${nowMs}`,
+  `/openapi/v2.0/flight-task/list?page=1&page_size=5&status=3&begin_at=${weekAgoMs}&end_at=${nowMs}`,
+  `/openapi/v2.0/flight-task/list?page=1&page_size=5&status=4&begin_at=${weekAgoMs}&end_at=${nowMs}`,
 ];
 
 for (const path of queries) {
@@ -72,22 +65,18 @@ for (const path of queries) {
   console.log(`\nGET ${path}`);
   console.log(`  HTTP ${r.httpStatus} | code=${r.code} | total=${total} | listLen=${listLen} | msg=${r.message}`);
   if (listLen && listLen > 0) {
-    console.log("  SAMPLE:", JSON.stringify(r.data.list[0], null, 2).slice(0, 1800));
-    break;
+    console.log("  SAMPLE:", JSON.stringify(r.data.list[0], null, 2).slice(0, 2200));
   }
 }
 
-// Also inspect full dock device_state keys to see if flight hours/sorties exist under another name.
+// Also check maintain_status on drone device_state.
 const devRes = await fh2Get("/openapi/v2.0/project/device", target.uuid);
 const firstPair = (devRes.data?.list || []).find((d) => d.gateway?.sn || d.drone?.sn) || {};
 const droneSn = firstPair.drone?.sn || "";
 if (droneSn) {
   const drRes = await fh2Get(`/openapi/v2.0/device/${encodeURIComponent(droneSn)}/state`, target.uuid);
   const st = drRes.data?.device_state || {};
-  console.log(`\nDrone (${droneSn}) device_state keys:`, Object.keys(st).join(", "));
-  for (const k of ["total_flight_distance", "total_flight_time", "total_flight_sorties", "distance", "elevation", "height", "wind_speed"]) {
-    if (k in st) console.log(`  ${k}:`, st[k]);
-  }
+  console.log(`\nDrone (${droneSn}) maintain_status:`, JSON.stringify(st.maintain_status ?? null));
 }
 
 console.log("\nDone. Paste output ke chat.");
