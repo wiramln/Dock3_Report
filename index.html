@@ -110,8 +110,11 @@
                 <span>Region</span>
                 <select id="filter-region" class="select">
                   <option value="ALL">Semua Region</option>
-                  <option value="Riau">Riau</option>
-                  <option value="Kalimantan Barat">Kalimantan Barat</option>
+                  <option value="Region 1 THIP Sumatera">Region 1 THIP Sumatera</option>
+                  <option value="Region 2 THIP Sumatera">Region 2 THIP Sumatera</option>
+                  <option value="Region 1 Non-THIP Sumatera">Region 1 Non-THIP Sumatera</option>
+                  <option value="Region Kalbar A">Region Kalbar A</option>
+                  <option value="Region Kalbar B">Region Kalbar B</option>
                 </select>
               </label>
               <label class="field-inline">
@@ -547,15 +550,50 @@
                 </div>
                 <div class="form-field">
                   <label for="meta-pt">PT</label>
-                  <input id="meta-pt" type="text" class="input" placeholder="PT.THIP" />
+                  <input id="meta-pt" type="text" class="input" placeholder="PT. THIP" />
+                </div>
+                <div class="form-field">
+                  <label for="meta-estate">Kebun</label>
+                  <input id="meta-estate" type="text" class="input" placeholder="SUN / MAH" />
                 </div>
                 <div class="form-field">
                   <label for="meta-region">Region</label>
-                  <input id="meta-region" type="text" class="input" placeholder="Riau" />
+                  <select id="meta-region" class="select">
+                    <option value="">-- Pilih Region --</option>
+                    <option value="Region 1 THIP Sumatera">Region 1 THIP Sumatera</option>
+                    <option value="Region 2 THIP Sumatera">Region 2 THIP Sumatera</option>
+                    <option value="Region 1 Non-THIP Sumatera">Region 1 Non-THIP Sumatera</option>
+                    <option value="Region Kalbar A">Region Kalbar A</option>
+                    <option value="Region Kalbar B">Region Kalbar B</option>
+                  </select>
+                </div>
+                <div class="form-field">
+                  <label for="meta-pilot-name">Nama Pilot</label>
+                  <input id="meta-pilot-name" type="text" class="input" placeholder="Nama lengkap pilot" />
+                </div>
+                <div class="form-field">
+                  <label for="meta-pilot-nik">NIK Pilot</label>
+                  <input id="meta-pilot-nik" type="text" class="input tabular-nums" placeholder="032..." />
+                </div>
+                <div class="form-field">
+                  <label for="meta-pilot-type">Karyawan / Staff</label>
+                  <select id="meta-pilot-type" class="select">
+                    <option value="">-- Pilih --</option>
+                    <option value="Karyawan">Karyawan</option>
+                    <option value="Staff">Staff</option>
+                  </select>
+                </div>
+                <div class="form-field">
+                  <label for="meta-pilot-status">Status Pilot</label>
+                  <input id="meta-pilot-status" type="text" class="input" placeholder="Fokus sebagai Pilot DJI Dock 3" />
                 </div>
                 <div class="form-field">
                   <label for="meta-rollcall">Jam Apel (WIB)</label>
                   <input id="meta-rollcall" type="time" class="input" value="07:00" />
+                </div>
+                <div class="form-field span-full">
+                  <label for="meta-pilot-remark">Remark Penunjukan</label>
+                  <input id="meta-pilot-remark" type="text" class="input" placeholder="Sudah ditunjuk oleh GEM" />
                 </div>
                 <div class="form-field span-full checkbox-line">
                   <input id="meta-pilot-assistant" type="checkbox" />
@@ -568,6 +606,33 @@
               </form>
             </article>
           </div>
+
+          <article class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>Roster Unit &amp; Pilot DJI Dock 3</h2>
+                <p class="panel-note">Station ID mengikuti kode project di FlightHub 2. Project non-Dock 3 (<code>M400_THIP</code>) disembunyikan.</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Site / Station ID FH2</th>
+                    <th>PT / Kebun</th>
+                    <th>Region</th>
+                    <th>Nama Pilot</th>
+                    <th>NIK</th>
+                    <th>Tipe</th>
+                    <th>Status Pilot</th>
+                    <th>Remark</th>
+                    <th>Asisten?</th>
+                  </tr>
+                </thead>
+                <tbody id="roster-tbody"></tbody>
+              </table>
+            </div>
+          </article>
 
           <article class="panel">
             <div class="panel-head">

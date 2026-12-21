@@ -33,7 +33,7 @@ export async function signOut() {
 
 export async function loadLiveDataset(periodStart, periodEnd) {
   const [docksRes, missionsRes, detRes, inpRes, mntRes, incRes, auditRes, syncRes] = await Promise.all([
-    supabase.from("docks").select("*").order("site_code", { ascending: true }),
+    supabase.from("docks").select("*").neq("operational_status", "INACTIVE").order("site_code", { ascending: true }),
     supabase.from("flight_missions").select("*").gte("mission_date", periodStart).lte("mission_date", periodEnd).order("mission_date", { ascending: false }),
     supabase.from("ai_detections").select("*").gte("detected_at", `${periodStart}T00:00:00Z`).lte("detected_at", `${periodEnd}T23:59:59Z`).order("detected_at", { ascending: false }),
     supabase.from("daily_analyst_inputs").select("*").gte("report_date", periodStart).lte("report_date", periodEnd),

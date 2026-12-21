@@ -666,7 +666,42 @@ function initDailyMap(docks, detections) {
   setTimeout(() => map.invalidateSize(), 150);
 }
 
+function fillDockMetadataForm() {
+  const sel = document.getElementById("meta-dock-id");
+  const d = state.docks.find((x) => x.id === sel?.value);
+  if (!d) return;
+  document.getElementById("meta-site-code").value = d.site_code || "";
+  document.getElementById("meta-station-id").value = d.station_id || d.fh2_project_name || "";
+  document.getElementById("meta-pt").value = d.pt_name || "";
+  document.getElementById("meta-estate").value = d.estate_name || "";
+  document.getElementById("meta-region").value = d.region || "";
+  document.getElementById("meta-pilot-name").value = d.active_pilot_name || "";
+  document.getElementById("meta-pilot-nik").value = d.pilot_nik || "";
+  document.getElementById("meta-pilot-type").value = d.pilot_employment_type || "";
+  document.getElementById("meta-pilot-status").value = d.pilot_status_label || "";
+  document.getElementById("meta-pilot-remark").value = d.pilot_remark || "";
+  document.getElementById("meta-rollcall").value = (d.roll_call_time || "07:00").slice(0, 5);
+  document.getElementById("meta-pilot-assistant").checked = Boolean(d.pilot_doubles_as_assistant);
+}
+
 function renderAdmin() {
+  const rosterBody = document.getElementById("roster-tbody");
+  if (rosterBody) {
+    rosterBody.innerHTML = state.docks.map((d) => `
+      <tr>
+        <td><strong>${escapeHtml(d.site_code || "-")}</strong><div class="text-muted tabular-nums" style="font-size:12px;">${escapeHtml(d.station_id || d.fh2_project_name)}</div></td>
+        <td>${escapeHtml(d.pt_name || "-")}<div class="text-muted" style="font-size:12px;">${escapeHtml(d.estate_name || "-")}</div></td>
+        <td>${escapeHtml(d.region || "-")}</td>
+        <td>${escapeHtml(d.active_pilot_name || "-")}</td>
+        <td class="tabular-nums">${escapeHtml(d.pilot_nik || "-")}</td>
+        <td>${escapeHtml(d.pilot_employment_type || "-")}</td>
+        <td>${escapeHtml(d.pilot_status_label || "-")}</td>
+        <td style="font-size:12px;" class="text-muted">${escapeHtml(d.pilot_remark || "-")}</td>
+        <td class="${d.pilot_doubles_as_assistant ? "text-warn" : "text-muted"}">${d.pilot_doubles_as_assistant ? "Ya (GEM)" : "Tidak"}</td>
+      </tr>
+    `).join("") || `<tr><td colspan="9" class="empty-state">Belum ada unit DJI Dock 3.</td></tr>`;
+  }
+
   const el = document.getElementById("audit-container");
   if (!state.auditLogs.length && !state.syncRuns.length) {
     el.className = "empty-state";
@@ -913,7 +948,8 @@ function wireEvents() {
     }
   });
 
-  // Dock metadata update
+  // Dock metadata autofill & update
+  document.getElementById("meta-dock-id").addEventListener("change", fillDockMetadataForm);
   document.getElementById("form-dock-meta").addEventListener("submit", async (e) => {
     e.preventDefault();
     const id = document.getElementById("meta-dock-id").value;
@@ -921,7 +957,13 @@ function wireEvents() {
       site_code: document.getElementById("meta-site-code").value.trim() || undefined,
       station_id: document.getElementById("meta-station-id").value.trim() || undefined,
       pt_name: document.getElementById("meta-pt").value.trim() || undefined,
-      region: document.getElementById("meta-region").value.trim() || undefined,
+      estate_name: document.getElementById("meta-estate").value.trim() || undefined,
+      region: document.getElementById("meta-region").value || undefined,
+      active_pilot_name: document.getElementById("meta-pilot-name").value.trim() || undefined,
+      pilot_nik: document.getElementById("meta-pilot-nik").value.trim() || undefined,
+      pilot_employment_type: document.getElementById("meta-pilot-type").value || undefined,
+      pilot_status_label: document.getElementById("meta-pilot-status").value.trim() || undefined,
+      pilot_remark: document.getElementById("meta-pilot-remark").value.trim() || undefined,
       roll_call_time: document.getElementById("meta-rollcall").value || undefined,
       pilot_doubles_as_assistant: document.getElementById("meta-pilot-assistant").checked,
     };
@@ -931,7 +973,8 @@ function wireEvents() {
       const target = state.docks.find((d) => d.id === id);
       if (target) Object.assign(target, cleanPatch);
       populateSelects();
-      showFeedback("meta-feedback", "Metadata unit diperbarui.");
+      fillDockMetadataForm();
+      showFeedback("meta-feedback", "Metadata unit & pilot diperbarui.");
       renderAll();
     } catch (err) {
       showFeedback("meta-feedback", `Gagal memperbarui: ${err.message}`, true);
@@ -1043,6 +1086,7 @@ function wireEvents() {
       );
       await refreshLiveIfAuthed();
       populateSelects();
+      fillDockMetadataForm();
       authModal.classList.add("hidden");
       renderAll();
     } catch (err) {
@@ -1056,5 +1100,6 @@ function wireEvents() {
   wireEvents();
   await refreshLiveIfAuthed();
   populateSelects();
+  fillDockMetadataForm();
   renderAll();
 })();

@@ -50,14 +50,18 @@ Deno.serve(async (req) => {
     for (const p of projects) {
       const uuid = String(p.uuid ?? "");
       if (!uuid) continue;
+      const projectName = String(p.name ?? uuid);
+      const isDock3 = /^D3-/i.test(projectName);
 
       const { data: dockRow, error: dockErr } = await supabase
         .from("docks")
         .upsert(
           {
             fh2_project_uuid: uuid,
-            fh2_project_name: String(p.name ?? uuid),
+            fh2_project_name: projectName,
+            station_id: projectName,
             fh2_org_uuid: p.org_uuid ? String(p.org_uuid) : null,
+            operational_status: isDock3 ? "ONLINE" : "INACTIVE",
             last_synced_at: nowIso,
             updated_at: nowIso,
           },

@@ -87,13 +87,15 @@ for (const p of list) {
 
   if (!isDryRun && serviceKey) {
     const entry = devices.find((d) => d.gateway_sn || d.sn) || {};
+    const isDock3 = /^D3-/i.test(String(p.name || ""));
     await upsertDock({
       fh2_project_uuid: p.uuid,
       fh2_project_name: p.name,
+      station_id: p.name,
       fh2_org_uuid: p.org_uuid || null,
       dock_sn: entry.gateway_sn || entry.sn || null,
       aircraft_sn: entry.drone_sn || null,
-      operational_status: entry.online === false ? "OFFLINE" : "ONLINE",
+      operational_status: isDock3 ? (entry.online === false ? "OFFLINE" : "ONLINE") : "INACTIVE",
       last_synced_at: new Date().toISOString(),
     });
   }

@@ -7,6 +7,14 @@ export const MAX_WIND_MS = 10;
 export const RTH_BATTERY_PCT = 20;
 export const OPERATIONAL_RADIUS_KM = 11;
 
+export const OFFICIAL_REGIONS = [
+  "Region 1 THIP Sumatera",
+  "Region 2 THIP Sumatera",
+  "Region 1 Non-THIP Sumatera",
+  "Region Kalbar A",
+  "Region Kalbar B",
+];
+
 export const MAINTENANCE_LIMITS = {
   batteryCycles: 400,
   basicHours: 500,
