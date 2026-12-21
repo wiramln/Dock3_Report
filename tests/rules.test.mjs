@@ -269,8 +269,25 @@ test("getMissionDisplayStatus distinguishes Terjadwal, Persiapan, Berjalan, Hold
   assert.equal(getMissionDisplayStatus({ status: "Hold", raw_payload: { status: 9 } }), "Persiapan");
   assert.equal(getMissionDisplayStatus({ status: "Hold", raw_payload: { status: 2 } }), "Berjalan");
   assert.equal(getMissionDisplayStatus({ status: "Hold", raw_payload: { status: 3 } }), "Hold");
+  assert.equal(getMissionDisplayStatus({ status: "Hold", raw_payload: { status: "waiting" } }), "Terjadwal");
+  assert.equal(getMissionDisplayStatus({ status: "Hold", raw_payload: { status: "queue_for_takeoff" } }), "Terjadwal");
+  assert.equal(getMissionDisplayStatus({ status: "Hold", raw_payload: { status: "preparing" } }), "Persiapan");
+  assert.equal(getMissionDisplayStatus({ status: "Hold", raw_payload: { status: "executing" } }), "Berjalan");
+  assert.equal(getMissionDisplayStatus({ status: "Hold", raw_payload: { status: "paused" } }), "Hold");
   assert.equal(getMissionDisplayStatus({ status: "Cancel", raw_payload: { status: 4 } }), "Batal");
   assert.equal(getMissionDisplayStatus({ status: "Selesai", raw_payload: { status: 5 } }), "Selesai");
   assert.equal(getMissionDisplayStatus({ status: "RTH", raw_payload: { status: 8 } }), "RTH");
+  assert.ok(
+    buildMissionRemarkId({
+      status: "RTH",
+      raw_payload: { status: "partially_done", exceptions: [{ code: 219105, message: "Angin tinggi" }] },
+    }).includes("219105"),
+  );
+  assert.ok(
+    buildMissionRemarkId({
+      status: "Cancel",
+      raw_payload: { status: "timeout" },
+    }).includes("timeout"),
+  );
 });
 

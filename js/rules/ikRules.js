@@ -290,7 +290,13 @@ export function buildMissionRemarkId(mission = {}) {
   const rawRemark = String(mission.remarks || "").trim();
   const isGenericFh2 = /^FH2 Task:/i.test(rawRemark);
   const rawStatus = mission.raw_payload?.status;
-  const rawReason = String(mission.raw_payload?.reason || mission.raw_payload?.error_message || "").trim();
+  const rawStr = typeof rawStatus === "string" ? rawStatus.trim().toLowerCase() : "";
+  const excs = Array.isArray(mission.raw_payload?.exceptions) ? mission.raw_payload.exceptions : [];
+  const firstExc = excs[0];
+  const excText = firstExc
+    ? `[${firstExc.code ?? "ERR"}] ${String(firstExc.message ?? "").trim()}`.trim()
+    : "";
+  const rawReason = String(excText || mission.raw_payload?.reason || mission.raw_payload?.error_message || "").trim();
 
   if (rawRemark && !isGenericFh2) return rawRemark;
   if (status === "Selesai") return rawRemark && !isGenericFh2 ? rawRemark : "";
@@ -308,8 +314,9 @@ export function buildMissionRemarkId(mission = {}) {
 
   if (status === "Cancel") {
     if (rawReason) return `Batal: ${rawReason}`;
-    if (Number(rawStatus) === 1) return "Misi gagal dimulai di FlightHub 2 (starting_failure).";
-    if (Number(rawStatus) === 4) return "Misi dihentikan atau dibatalkan (terminated di FlightHub 2).";
+    if (rawStr === "starting_failure" || Number(rawStatus) === 1) return "Misi gagal dimulai di FlightHub 2 (starting_failure).";
+    if (rawStr === "timeout") return "Misi melewati batas waktu (timeout di FlightHub 2).";
+    if (rawStr === "terminated" || Number(rawStatus) === 4) return "Misi dihentikan atau dibatalkan (terminated di FlightHub 2).";
     return "Misi dibatalkan sebelum selesai.";
   }
 
@@ -320,9 +327,11 @@ export function buildMissionRemarkId(mission = {}) {
 
   if (status === "Hold") {
     if (rawReason) return `Hold: ${rawReason}`;
-    if (Number(rawStatus) === 3) return "Misi dijeda sementara (paused di FlightHub 2).";
-    if (Number(rawStatus) === 2) return "Misi sedang berjalan.";
-    if (Number(rawStatus) === 0 || Number(rawStatus) === 9) return "Misi menunggu jadwal peluncuran.";
+    if (rawStr === "paused" || Number(rawStatus) === 3) return "Misi dijeda sementara (paused di FlightHub 2).";
+    if (rawStr === "executing" || Number(rawStatus) === 2) return "Misi sedang berjalan.";
+    if (rawStr === "waiting" || rawStr === "preparing" || rawStr === "queue_for_takeoff" || Number(rawStatus) === 0 || Number(rawStatus) === 9) {
+      return "Misi menunggu jadwal peluncuran.";
+    }
     return "Misi tertahan / belum selesai.";
   }
 
@@ -338,11 +347,19 @@ export function getMissionDisplayStatus(mission = {}) {
   const status = String(mission.status || "");
   const rawStatus = mission.raw_payload?.status;
   if (status === "Hold" && rawStatus !== null && rawStatus !== undefined && rawStatus !== "") {
-    const n = Number(rawStatus);
-    if (n === 0) return "Terjadwal";
-    if (n === 9) return "Persiapan";
-    if (n === 2) return "Berjalan";
-    if (n === 3) return "Hold";
+    if (typeof rawStatus === "string" && Number.isNaN(Number(rawStatus))) {
+      const s = rawStatus.trim().toLowerCase();
+      if (s === "waiting" || s === "queue_for_takeoff") return "Terjadwal";
+      if (s === "preparing") return "Persiapan";
+      if (s === "executing") return "Berjalan";
+      if (s === "paused") return "Hold";
+    } else {
+      const n = Number(rawStatus);
+      if (n === 0) return "Terjadwal";
+      if (n === 9) return "Persiapan";
+      if (n === 2) return "Berjalan";
+      if (n === 3) return "Hold";
+    }
   }
   if (status === "Cancel") return "Batal";
   return status || "-";
