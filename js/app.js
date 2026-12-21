@@ -678,7 +678,7 @@ function renderReports(docks, complianceMap, metrics, analysis) {
                   <th rowspan="2">Durasi (Min)</th>
                   <th rowspan="2">Rute</th>
                   <th rowspan="2">Jarak (km)</th>
-                  <th rowspan="2">Tinggi (m)</th>
+                  <th rowspan="2">ALT (m)</th>
                   <th rowspan="2">Status</th>
                   <th colspan="2">Baterai (%)</th>
                   <th rowspan="2">Temuan</th>
@@ -796,7 +796,7 @@ function renderReports(docks, complianceMap, metrics, analysis) {
                 <tr><th>Time</th><td class="tabular-nums">${escapeHtml((det.detected_at || "").replace("T", " ").slice(0, 19))}</td></tr>
                 <tr><th>Object</th><td>${escapeHtml(det.object_type)}</td></tr>
                 <tr><th>Aircraft Location</th><td class="tabular-nums">${det.lat ?? "-"}, ${det.lon ?? "-"}</td></tr>
-                <tr><th>Tilt / Tinggi / Kec.</th><td class="tabular-nums">${det.tilt_deg ?? -35} deg / ${det.altitude_m ?? 120} m / ${det.speed_ms ?? 10} m/s</td></tr>
+                <tr><th>Tilt / ALT / Kec.</th><td class="tabular-nums">${det.tilt_deg ?? -35} deg / ${det.altitude_m ?? 120} m / ${det.speed_ms ?? 10} m/s</td></tr>
                 <tr><th>Blok</th><td>${escapeHtml(det.block_code || "-")}</td></tr>
                 <tr><th>Email Alert Sent</th><td class="tabular-nums">${escapeHtml(det.email_sent_at ? det.email_sent_at.replace("T", " ").slice(0, 19) : "-")}</td></tr>
                 <tr><th>Catatan</th><td>${escapeHtml(det.field_notes || "-")}</td></tr>
