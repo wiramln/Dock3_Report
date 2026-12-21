@@ -124,29 +124,81 @@ Deno.serve(async (req) => {
         }
 
         if (dockSn) {
-          // VERIFY_IN_APIFOX: GET /openapi/v2.0/device/{device_sn}/state (Thing Model)
+          // Confirmed live: GET /openapi/v2.0/device/{device_sn}/state -> { device_sn, device_model, device_state }
           const stRes = await fh2Request(baseUrl, `/openapi/v2.0/device/${encodeURIComponent(dockSn)}/state`, {
             token: fh2Token,
             projectUuid: uuid,
           });
           if (stRes.ok && stRes.data) {
-            const st = stRes.data as Record<string, unknown>;
+            const raw = stRes.data as Record<string, unknown>;
+            const st = (raw.device_state as Record<string, unknown> | undefined) ?? raw;
+            const altPt = st.alternate_land_point as Record<string, unknown> | undefined;
+            const charge = st.drone_charge_state as Record<string, unknown> | undefined;
+            const maint = st.drone_battery_maintenance_info as Record<string, unknown> | undefined;
+
             if (typeof st.latitude === "number") patch.latitude = st.latitude;
+            else if (typeof altPt?.latitude === "number") patch.latitude = altPt.latitude;
+
             if (typeof st.longitude === "number") patch.longitude = st.longitude;
+            else if (typeof altPt?.longitude === "number") patch.longitude = altPt.longitude;
+
             if (st.firmware_version) patch.firmware_dock = String(st.firmware_version);
             if (typeof st.wind_speed === "number") patch.last_wind_ms = st.wind_speed;
+            if (typeof charge?.capacity_percent === "number") patch.last_battery_pct = charge.capacity_percent;
+            if (typeof st.activation_time === "number" && st.activation_time > 0) {
+              patch.dock_activated_at = new Date(st.activation_time * 1000).toISOString().slice(0, 10);
+            }
+            if (typeof maint?.maintenance_state === "string" && maint.maintenance_state.trim()) {
+              patch.device_maintenance_note = `FH2 Dock: ${maint.maintenance_state.trim()}`;
+            }
 
             await supabase.from("telemetry_samples").insert({
               dock_id: dockRow.id,
               recorded_at: nowIso,
+              battery_pct: typeof charge?.capacity_percent === "number" ? charge.capacity_percent : null,
               wind_speed_ms: typeof st.wind_speed === "number" ? st.wind_speed : null,
-              lat: typeof st.latitude === "number" ? st.latitude : null,
-              lon: typeof st.longitude === "number" ? st.longitude : null,
+              lat: (patch.latitude as number | undefined) ?? null,
+              lon: (patch.longitude as number | undefined) ?? null,
               source: "OPENAPI_STATE",
-              raw_payload: st,
+              raw_payload: raw,
             });
           } else {
-            warnings.push(`Thing Model ${dockSn}: (${stRes.code}) ${stRes.message}`);
+            warnings.push(`Dock Thing Model ${dockSn}: (${stRes.code}) ${stRes.message}`);
+          }
+        }
+
+        if (droneSn) {
+          // Confirmed live: GET /openapi/v2.0/device/{drone_sn}/state -> battery.batteries[0].{sn, loop_times, high_voltage_storage_days}
+          const drRes = await fh2Request(baseUrl, `/openapi/v2.0/device/${encodeURIComponent(droneSn)}/state`, {
+            token: fh2Token,
+            projectUuid: uuid,
+          });
+          if (drRes.ok && drRes.data) {
+            const rawDr = drRes.data as Record<string, unknown>;
+            const stDr = (rawDr.device_state as Record<string, unknown> | undefined) ?? rawDr;
+            const batt = stDr.battery as Record<string, unknown> | undefined;
+            const battArr = Array.isArray(batt?.batteries) ? batt.batteries as Array<Record<string, unknown>> : [];
+            const b0 = battArr[0];
+
+            if (typeof stDr.activation_time === "number" && stDr.activation_time > 0) {
+              patch.drone_activated_at = new Date(stDr.activation_time * 1000).toISOString().slice(0, 10);
+            }
+            if (b0) {
+              if (typeof b0.loop_times === "number") patch.current_battery_cycles = b0.loop_times;
+              if (b0.sn) patch.battery_sn = String(b0.sn);
+              const hvDays = typeof b0.high_voltage_storage_days === "number" ? b0.high_voltage_storage_days : null;
+              const cycles = typeof b0.loop_times === "number" ? b0.loop_times : 0;
+              patch.battery_cycle_note = `SN ${b0.sn || "-"}: ${cycles}/400 cycle` + (hvDays !== null ? `, HV storage ${hvDays} hari` : "");
+            }
+            if (typeof stDr.firmware_version === "string") patch.firmware_aircraft = stDr.firmware_version;
+            if (typeof stDr.total_flight_time === "number" && stDr.total_flight_time > 0) {
+              patch.total_flight_hours = Math.round((stDr.total_flight_time / 3600) * 100) / 100;
+            }
+            if (typeof stDr.total_flight_sorties === "number" && stDr.total_flight_sorties > 0) {
+              patch.total_flight_cycles = stDr.total_flight_sorties;
+            }
+          } else {
+            warnings.push(`Drone Thing Model ${droneSn}: (${drRes.code}) ${drRes.message}`);
           }
         }
 

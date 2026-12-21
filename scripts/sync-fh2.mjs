@@ -112,6 +112,50 @@ for (const p of list) {
       patch.relay_present = true;
       patch.relay_active_status = relayOnline ? "AKTIF" : "TIDAK_AKTIF";
     }
+    if (patch.dock_sn) {
+      const stRes = await fh2Get(baseUrl, `/openapi/v2.0/device/${encodeURIComponent(patch.dock_sn)}/state`, p.uuid);
+      if (stRes.ok && stRes.data) {
+        const st = stRes.data.device_state || stRes.data;
+        const altPt = st.alternate_land_point || {};
+        const charge = st.drone_charge_state || {};
+        const maint = st.drone_battery_maintenance_info || {};
+        if (typeof st.latitude === "number") patch.latitude = st.latitude;
+        else if (typeof altPt.latitude === "number") patch.latitude = altPt.latitude;
+        if (typeof st.longitude === "number") patch.longitude = st.longitude;
+        else if (typeof altPt.longitude === "number") patch.longitude = altPt.longitude;
+        if (typeof charge.capacity_percent === "number") patch.last_battery_pct = charge.capacity_percent;
+        if (typeof st.wind_speed === "number") patch.last_wind_ms = st.wind_speed;
+        if (typeof st.activation_time === "number" && st.activation_time > 0) {
+          patch.dock_activated_at = new Date(st.activation_time * 1000).toISOString().slice(0, 10);
+        }
+        if (typeof maint.maintenance_state === "string" && maint.maintenance_state.trim()) {
+          patch.device_maintenance_note = `FH2 Dock: ${maint.maintenance_state.trim()}`;
+        }
+      }
+    }
+    if (droneSn) {
+      const drRes = await fh2Get(baseUrl, `/openapi/v2.0/device/${encodeURIComponent(droneSn)}/state`, p.uuid);
+      if (drRes.ok && drRes.data) {
+        const stDr = drRes.data.device_state || drRes.data;
+        const b0 = Array.isArray(stDr.battery?.batteries) ? stDr.battery.batteries[0] : null;
+        if (typeof stDr.activation_time === "number" && stDr.activation_time > 0) {
+          patch.drone_activated_at = new Date(stDr.activation_time * 1000).toISOString().slice(0, 10);
+        }
+        if (b0) {
+          if (typeof b0.loop_times === "number") patch.current_battery_cycles = b0.loop_times;
+          if (b0.sn) patch.battery_sn = String(b0.sn);
+          const hvDays = typeof b0.high_voltage_storage_days === "number" ? b0.high_voltage_storage_days : null;
+          patch.battery_cycle_note = `SN ${b0.sn || "-"}: ${b0.loop_times ?? 0}/400 cycle` + (hvDays !== null ? `, HV storage ${hvDays} hari` : "");
+        }
+        if (typeof stDr.total_flight_time === "number" && stDr.total_flight_time > 0) {
+          patch.total_flight_hours = Math.round((stDr.total_flight_time / 3600) * 100) / 100;
+        }
+        if (typeof stDr.total_flight_sorties === "number" && stDr.total_flight_sorties > 0) {
+          patch.total_flight_cycles = stDr.total_flight_sorties;
+        }
+      }
+    }
+
     await upsertDock(patch);
   }
 }
