@@ -1118,6 +1118,30 @@ h1 {
   line-height: 1.5;
 }
 
+.spinner {
+  display: inline-block;
+  width: 13px;
+  height: 13px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 999px;
+  vertical-align: -2px;
+  margin-right: 6px;
+  animation: dock3-spin 0.7s linear infinite;
+}
+
+@keyframes dock3-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.feedback-line.info {
+  color: var(--accent);
+  display: flex;
+  align-items: center;
+}
+
 @media print {
   .no-print,
   .sidebar,

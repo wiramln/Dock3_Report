@@ -1266,15 +1266,26 @@ function wireEvents() {
   });
 
   // Sync OpenAPI V2.0
-  document.getElementById("btn-sync-fh2").addEventListener("click", async () => {
+  document.getElementById("btn-sync-fh2").addEventListener("click", async (e) => {
     if (!state.liveMode) {
       showFeedback("sync-feedback", "Login akun Supabase dan deploy Edge Function fh2-sync terlebih dahulu untuk sinkronisasi live.", true);
       return;
+    }
+    const btn = e.currentTarget;
+    const origText = btn.textContent;
+    const fb = document.getElementById("sync-feedback");
+    btn.disabled = true;
+    btn.innerHTML = `<span class="spinner" aria-hidden="true"></span>Menyinkronkan...`;
+    if (fb) {
+      fb.classList.remove("hidden", "error");
+      fb.classList.add("info");
+      fb.innerHTML = `<span class="spinner" aria-hidden="true"></span>Menarik project, device state, rute, misi, dan deteksi AI dari FlightHub 2...`;
     }
     try {
       const out = await triggerFh2Sync();
       const warnCount = Array.isArray(out?.warnings) ? out.warnings.length : 0;
       const warnMsg = warnCount ? ` | Peringatan (${warnCount}): ${out.warnings.slice(0, 2).join("; ")}` : "";
+      if (fb) fb.classList.remove("info");
       showFeedback(
         "sync-feedback",
         `Sinkronisasi selesai: ${out?.projects ?? 0} project, ${out?.missionsSynced ?? 0} misi, ${out?.alertsSynced ?? 0} deteksi AI.${warnMsg}`,
@@ -1284,7 +1295,11 @@ function wireEvents() {
       populateSelects();
       renderAll();
     } catch (err) {
+      if (fb) fb.classList.remove("info");
       showFeedback("sync-feedback", `Sync gagal: ${err.message}`, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = origText;
     }
   });
 
