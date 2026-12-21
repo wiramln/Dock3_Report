@@ -178,6 +178,24 @@ export function buildRuleBasedAnalysis(metrics) {
     `Tingkat penyelesaian misi berada di angka ${compPct}% (${metrics.doneCount} selesai, ${metrics.rthCount} RTH, ${metrics.holdCount} Hold, ${metrics.cancelCount} Cancel), ` +
     `dengan ${metrics.aiTotal} deteksi AI (${metrics.aiHotspot} titik panas >90 C, ${metrics.aiSecurity} objek keamanan) dan ${metrics.confirmedTotal} kasus terkonfirmasi.`;
 
+  if (Array.isArray(metrics.missionIssues) && metrics.missionIssues.length > 0) {
+    for (const iss of metrics.missionIssues) {
+      const routeTxt = iss.routes?.length ? ` [rute: ${iss.routes.slice(0, 4).join(", ")}]` : "";
+      const timeTxt = iss.times?.length ? ` [jam: ${iss.times.slice(0, 4).join(", ")}]` : "";
+      const recurTxt = iss.recurring ? " (berulang)" : "";
+      findings.push(`${iss.count}x ${iss.reason}${recurTxt}${routeTxt}${timeTxt}`);
+      if (iss.recommendation && !actions.includes(iss.recommendation)) {
+        actions.push(iss.recommendation);
+      }
+    }
+  }
+  if (Array.isArray(metrics.analystNotes) && metrics.analystNotes.length > 0) {
+    findings.push(`Catatan kegiatan analis: ${metrics.analystNotes.slice(0, 2).join("; ")}.`);
+  }
+  if (typeof metrics.incidentCount === "number" && metrics.incidentCount > 0) {
+    findings.push(`Tercatat ${metrics.incidentCount} event insiden/HMS pada periode ini.`);
+    actions.push("Tinjau detail event insiden/HMS pada tab Maintenance & HMS untuk mencegah gangguan berulang.");
+  }
   if (deficit > 0) {
     findings.push(`Terdapat kekurangan ${deficit} penerbangan terhadap batas minimum ${metrics.targetMinFlights} penerbangan.`);
     actions.push("Catat alasan kekurangan pada Input Harian Tim (Cuaca, Dock offline, Starlink, Maintenance, atau lainnya) dan sesuaikan jadwal hari berikutnya.");
@@ -199,7 +217,7 @@ export function buildRuleBasedAnalysis(metrics) {
     actions.push("Koordinasikan jadwal lockout bersama GIS HO dan Maintenance Engineer untuk servis Basic.");
   }
   if (Array.isArray(metrics.deviceAlerts) && metrics.deviceAlerts.length > 0) {
-    findings.push(`Terdapat ${metrics.deviceAlerts.length} peringatan status perangkat (Dock/Drone/Relay tidak aktif).`);
+    findings.push(`Terdapat ${metrics.deviceAlerts.length} peringatan status perangkat (Dock/Relay tidak aktif).`);
     actions.push("Tindak lanjuti perangkat tidak aktif: " + metrics.deviceAlerts.slice(0, 3).map((a) => `${a.site} (${a.device})`).join(", ") + ".");
   }
   if (!findings.length) {
@@ -453,4 +471,76 @@ export function computeMissionAltitudeFromTrack(points = []) {
   const mid = Math.floor(sorted.length / 2);
   const median = sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
   return Math.round(median);
+}
+
+function getIssueRecommendation(reasonText = "") {
+  const t = String(reasonText).toLowerCase();
+  if (/ketinggian|max flight altitude|batas tinggi/.test(t)) {
+    return "Evaluasi pengaturan batas ketinggian maksimal di FlightHub 2 atau sesuaikan tinggi waypoint rute terkait sebelum jadwal berikutnya.";
+  }
+  if (/sinyal drone terputus|link|koneksi|offline|discon/.test(t)) {
+    return "Periksa kualitas link O4 / Relay, posisi antena, serta potensi halangan atau interferensi di jalur rute yang terputus.";
+  }
+  if (/angin/.test(t)) {
+    return "Tinjau jadwal terbang di luar jendela angin kencang dan pastikan batas kecepatan angin 10 m/s dipantau sebelum peluncuran.";
+  }
+  if (/baterai/.test(t)) {
+    return "Pastikan pengisian baterai mencapai >= 94% sebelum take-off dan beri jeda pengisian antar slot misi.";
+  }
+  if (/rtk|gnss|satelit/.test(t)) {
+    return "Periksa koneksi base station RTK dan pastikan sinyal satelit konvergen sebelum menjalankan misi.";
+  }
+  if (/hujan|cuaca/.test(t)) {
+    return "Sesuaikan jadwal patroli di luar jam hujan deras dan pastikan sensor cuaca Dock bersih.";
+  }
+  if (/halangan|obstacle/.test(t)) {
+    return "Lakukan inspeksi visual jalur penerbangan terhadap halangan baru seperti pohon, tower, atau kabel.";
+  }
+  if (/nfz|zona larangan|geofence|batas jarak/.test(t)) {
+    return "Tinjau batas geofence / custom flight area di FlightHub 2 terhadap titik waypoint rute terkait.";
+  }
+  if (/hms/.test(t)) {
+    return "Buka panel HMS di FlightHub 2 pada unit terkait untuk melihat peringatan komponen secara detail.";
+  }
+  return "Periksa log eksekusi misi di FlightHub 2 untuk memastikan akar penyebab sebelum jadwal berikutnya.";
+}
+
+/**
+ * Groups failed/RTH/suspended/paused missions by Indonesian reason, tracking affected
+ * routes, launch times, recurring flags (>= 2 occurrences), and technical recommendations.
+ */
+export function summarizeMissionIssues(missions = []) {
+  const groups = new Map();
+  for (const m of missions) {
+    const status = String(m.status || "");
+    if (status === "Selesai") continue;
+    const disp = getMissionDisplayStatus(m);
+    if (disp === "Terjadwal" || disp === "Persiapan" || disp === "Berjalan") continue;
+    const reason = buildMissionRemarkId(m) || `${disp}: Tidak ada keterangan detail.`;
+    const key = `${disp}::${reason}`;
+    if (!groups.has(key)) {
+      groups.set(key, {
+        status: disp,
+        reason,
+        count: 0,
+        routes: new Set(),
+        times: new Set(),
+      });
+    }
+    const g = groups.get(key);
+    g.count += 1;
+    if (m.route_code) g.routes.add(String(m.route_code));
+    if (m.start_time) g.times.add(String(m.start_time).slice(0, 5));
+  }
+  return Array.from(groups.values())
+    .sort((a, b) => b.count - a.count)
+    .map((g) => ({
+      status: g.status,
+      reason: g.reason,
+      count: g.count,
+      recurring: g.count >= 2,
+      routes: Array.from(g.routes),
+      times: Array.from(g.times).sort(),
+      recommendation: getIssueRecommendation(g.reason),
+    }));
 }

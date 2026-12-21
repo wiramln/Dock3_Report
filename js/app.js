@@ -12,6 +12,7 @@ import {
   buildDeviceHealthAlerts,
   buildMissionRemarkId,
   getMissionDisplayStatus,
+  summarizeMissionIssues,
   getHorizonDays,
 } from "./rules/ikRules.js";
 import {
@@ -232,13 +233,23 @@ function buildMetricsPayload(docks, complianceMap, overrides = {}) {
   const maxBatteryCycles = Math.max(0, ...docks.map((d) => d.current_battery_cycles || 0));
   const maxFlightHours = Math.max(0, ...docks.map((d) => d.total_flight_hours || 0));
   const deviceAlerts = docks.flatMap((d) => buildDeviceHealthAlerts(d));
+  const allPeriodMsns = periodData.missions.filter((m) => dockIds.has(m.dock_id));
+  const missionIssues = summarizeMissionIssues(allPeriodMsns);
+  const analystNotes = inps
+    .map((i) => [i.activity_note, i.activity_reason, i.non_compliance_reason_detail].filter(Boolean).join(": "))
+    .filter(Boolean);
+  const incidentCount = (state.incidents || []).filter((inc) => {
+    if (!dockIds.has(inc.dock_id)) return false;
+    const dt = String(inc.occurred_at || "").slice(0, 10);
+    return !dt || (dt >= start && dt <= end);
+  }).length;
 
   return {
     scope: overrides.scope || (state.dockId === "ALL" ? "overall" : "unit"),
     horizon: overrides.horizon || state.horizon,
     periodStart: start,
     periodEnd: end,
-    dockId: overrides.scope === "overall" ? null : (state.dockId === "ALL" ? null : state.dockId),
+    dockId: overrides.dockId !== undefined ? overrides.dockId : (overrides.scope === "overall" ? null : (state.dockId === "ALL" ? null : state.dockId)),
     unitLabel: overrides.unitLabel || (state.dockId === "ALL" ? `${docks.length} unit DJI Dock 3` : `Unit ${docks[0]?.site_code || docks[0]?.fh2_project_name}`),
     days,
     unitCount: docks.length,
@@ -262,6 +273,9 @@ function buildMetricsPayload(docks, complianceMap, overrides = {}) {
     maxFlightHours,
     avgScorePct,
     deviceAlerts,
+    missionIssues,
+    analystNotes,
+    incidentCount,
   };
 }
 
@@ -643,7 +657,12 @@ function renderReports(docks, complianceMap, metrics, analysis) {
           </table>
         </div>`;
       }
-      return stationEntries.map(([stId, rawMsns]) => {
+      const batchBtn = stationEntries.length > 1
+        ? `<div style="display:flex;justify-content:flex-end;margin-bottom:8px;">
+            <button type="button" class="btn btn-primary btn-sm js-gen-all-daily-ai">Generate Semua AI Harian (${stationEntries.length} Station)</button>
+          </div>`
+        : "";
+      return batchBtn + stationEntries.map(([stId, rawMsns]) => {
         const msns = [...rawMsns].sort((a, b) => {
           const ta = String(a.start_time || "").trim() || (a.started_at ? String(a.started_at).slice(11, 19) : "99:99:99");
           const tb = String(b.start_time || "").trim() || (b.started_at ? String(b.started_at).slice(11, 19) : "99:99:99");
@@ -657,18 +676,29 @@ function renderReports(docks, complianceMap, metrics, analysis) {
         const stMetrics = dObj ? buildMetricsPayload(stDocks, stCmap, {
           scope: "unit",
           horizon: "daily",
+          dockId: dObj.id,
           unitLabel: `Station ID ${stId}`,
         }) : null;
-        const stAnalysis = stMetrics ? buildRuleBasedAnalysis(stMetrics) : null;
+        const savedAi = dObj
+          ? state.aiReports.find((r) => r.dock_id === dObj.id && r.horizon === "daily" && r.period_start === state.date)
+          : null;
+        const stAnalysis = savedAi || (stMetrics ? buildRuleBasedAnalysis(stMetrics) : null);
+        const engineBadge = savedAi
+          ? (savedAi.engine === "LLM_GEMINI" ? "Analisis AI (Gemini)" : savedAi.engine === "LLM_OPENAI" ? "Analisis AI (OpenAI)" : "Analisis Tersimpan (Rule-Based)")
+          : "Analisis Otomatis (Rule-Based)";
+        const tsWib = savedAi?.generated_at ? ` | ${formatWibDateTime(savedAi.generated_at)}` : "";
         const stFindings = (stAnalysis?.key_findings_json || []).map((f) => `<li>${escapeHtml(f)}</li>`).join("");
         const stActions = (stAnalysis?.action_items_json || []).map((a) => `<li>${escapeHtml(a)}</li>`).join("");
         const stAiHtml = stAnalysis ? `
           <div class="ai-box" style="margin-top:8px;">
-            <div class="ai-box-meta">Summary Harian | Station ID: ${escapeHtml(stId)}</div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+              <div class="ai-box-meta" style="margin:0;">${escapeHtml(engineBadge)}${escapeHtml(tsWib)} | Station ID: ${escapeHtml(stId)}</div>
+              ${dObj ? `<button type="button" class="btn btn-sm js-gen-unit-ai" data-dock-id="${escapeHtml(dObj.id)}" data-station-id="${escapeHtml(stId)}">Generate / Regenerate AI</button>` : ""}
+            </div>
             <p style="margin:4px 0 8px;">${escapeHtml(stAnalysis.what_happened)}</p>
             <div class="ai-cols">
-              <div><strong>Temuan Utama</strong><ul>${stFindings}</ul></div>
-              <div><strong>Tindak Lanjut</strong><ul>${stActions}</ul></div>
+              <div><strong>Temuan Utama &amp; Pola Masalah</strong><ul>${stFindings}</ul></div>
+              <div><strong>Tindak Lanjut Teknis</strong><ul>${stActions}</ul></div>
             </div>
           </div>` : "";
         return `
@@ -1502,6 +1532,85 @@ function wireEvents() {
       genBtn.disabled = false;
       genBtn.textContent = "Generate / Regenerate AI";
       renderAll();
+      return;
+    }
+
+    const unitAiBtn = e.target.closest(".js-gen-unit-ai");
+    if (unitAiBtn) {
+      const dockId = unitAiBtn.dataset.dockId;
+      const stId = unitAiBtn.dataset.stationId || "Station";
+      const dObj = state.docks.find((d) => d.id === dockId);
+      if (!dObj) return;
+      unitAiBtn.disabled = true;
+      unitAiBtn.textContent = "Menganalisis...";
+      try {
+        const stCmap = computeComplianceByDock([dObj]);
+        const stMetrics = buildMetricsPayload([dObj], stCmap, {
+          scope: "unit",
+          horizon: "daily",
+          dockId: dObj.id,
+          unitLabel: `Station ID ${stId}`,
+        });
+        const res = await generateAiAnalysis(stMetrics, state.liveMode);
+        const rec = {
+          horizon: "daily",
+          dock_id: dObj.id,
+          period_start: state.date,
+          period_end: state.date,
+          generated_at: res.generated_at || new Date().toISOString(),
+          ...res,
+        };
+        state.aiReports = [
+          rec,
+          ...state.aiReports.filter((r) => !(r.dock_id === dObj.id && r.horizon === "daily" && r.period_start === state.date)),
+        ];
+      } finally {
+        unitAiBtn.disabled = false;
+        unitAiBtn.textContent = "Generate / Regenerate AI";
+        renderAll();
+      }
+      return;
+    }
+
+    const allDailyBtn = e.target.closest(".js-gen-all-daily-ai");
+    if (allDailyBtn) {
+      const docks = getFilteredDocks();
+      const activeDocks = docks.filter((d) => state.missions.some((m) => m.dock_id === d.id && m.mission_date === state.date));
+      if (!activeDocks.length) return;
+      allDailyBtn.disabled = true;
+      let done = 0;
+      allDailyBtn.textContent = `Menganalisis 0/${activeDocks.length}...`;
+      try {
+        for (const dObj of activeDocks) {
+          const stId = dObj.station_id || dObj.fh2_project_name || dObj.site_code;
+          const stCmap = computeComplianceByDock([dObj]);
+          const stMetrics = buildMetricsPayload([dObj], stCmap, {
+            scope: "unit",
+            horizon: "daily",
+            dockId: dObj.id,
+            unitLabel: `Station ID ${stId}`,
+          });
+          const res = await generateAiAnalysis(stMetrics, state.liveMode);
+          const rec = {
+            horizon: "daily",
+            dock_id: dObj.id,
+            period_start: state.date,
+            period_end: state.date,
+            generated_at: res.generated_at || new Date().toISOString(),
+            ...res,
+          };
+          state.aiReports = [
+            rec,
+            ...state.aiReports.filter((r) => !(r.dock_id === dObj.id && r.horizon === "daily" && r.period_start === state.date)),
+          ];
+          done += 1;
+          allDailyBtn.textContent = `Menganalisis ${done}/${activeDocks.length}...`;
+        }
+      } finally {
+        allDailyBtn.disabled = false;
+        allDailyBtn.textContent = `Generate Semua AI Harian (${activeDocks.length} Station)`;
+        renderAll();
+      }
     }
   });
 

@@ -1,5 +1,7 @@
 // Edge Function: ai-analyze
-// Hybrid AI narrative analyzer for Daily (per unit), Weekly, Monthly, 2-Monthly, and Yearly reports.
+// Hybrid AI analyzer that reads directly from Supabase tables (docks, flight_missions,
+// ai_detections, daily_analyst_inputs, maintenance_status_logs, incidents_error_events)
+// to produce detailed Indonesian operational analysis per Station ID, Region, or Overall fleet.
 // Uses GEMINI_API_KEY or OPENAI_API_KEY from server secrets; falls back to deterministic rule-based analysis.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -10,6 +12,16 @@ interface DeviceAlertInput {
   device: string;
   status: string;
   note?: string;
+}
+
+interface MissionIssue {
+  status: string;
+  reason: string;
+  count: number;
+  recurring: boolean;
+  routes: string[];
+  times: string[];
+  recommendation: string;
 }
 
 interface MetricsInput {
@@ -42,7 +54,289 @@ interface MetricsInput {
   maxFlightHours?: number | null;
   avgScorePct?: number | null;
   deviceAlerts?: DeviceAlertInput[];
+  missionIssues?: MissionIssue[];
+  analystNotes?: string[];
+  incidentCount?: number;
+  maintenanceNotes?: string[];
   remarks?: string[];
+}
+
+const DJI_ERROR_CODES_ID: Record<number, string> = {
+  312704: "Baterai perangkat terlalu rendah (di bawah 20%), tunggu pengisian daya.",
+  314001: "Gagal mengirim misi ke Dock, coba beberapa saat lagi.",
+  314002: "Gagal mengirim misi ke Dock, coba beberapa saat lagi.",
+  314013: "Gagal mendistribusikan misi; Dock tidak dapat mengambil file rute.",
+  315050: "Error sistem Dock; restart Dock dan coba lagi.",
+  315051: "Misi gagal; restart Dock dan kirim ulang misi.",
+  315052: "Data RTK belum konvergen atau lokasi Dock belum terkalibrasi.",
+  319016: "Dock sedang menjalankan misi lain.",
+  319018: "Dock sedang mengekspor log otomatis; coba lagi setelah selesai.",
+  319019: "Dock sedang menarik log; coba lagi setelah selesai.",
+  321513: "Tinggi rute melebihi batas ketinggian maksimal drone; misi tidak dapat dijalankan.",
+  321514: "Titik awal/akhir berada di batas atau melebihi jarak maksimal penerbangan.",
+  321515: "Rute melintasi zona larangan terbang (NFZ).",
+  321516: "Ketinggian terbang drone terlalu rendah; misi dihentikan.",
+  321517: "Sensor mendeteksi halangan (obstacle); misi dihentikan demi keselamatan.",
+  321518: "Sinyal RTK lemah atau buruk.",
+  321519: "Drone mendekati batas NFZ atau jarak maksimal dan otomatis RTH.",
+  321522: "Gagal lepas landas otomatis (takeoff failed); kirim ulang misi.",
+  321523: "Motor gagal dinyalakan atau gagal lepas landas.",
+  321528: "Drone mendekati batas area terbang kustom; misi dijeda.",
+  321530: "Perencanaan lintasan gagal saat terbang; misi dijeda.",
+  321769: "Sinyal satelit/GNSS lemah; misi tidak dapat dijalankan.",
+  321770: "Mode terbang drone bermasalah; restart Dock dan coba lagi.",
+  321771: "Titik RTH (home point) belum diatur.",
+  321772: "Baterai drone di bawah 30%; tidak dapat menjalankan misi.",
+  321773: "Drone RTH otomatis karena baterai rendah selama misi.",
+  321775: "Sinyal drone terputus saat menjalankan misi; misi gagal diselesaikan.",
+  321776: "Konvergensi RTK gagal; restart Dock dan coba lagi.",
+  321777: "Drone belum dalam posisi hover; tidak dapat memulai misi.",
+  321778: "Operator mengambil alih dengan RC; misi tidak dapat dijalankan.",
+  321784: "Drone RTH otomatis akibat angin kencang.",
+  322281: "Pengguna keluar dari rute misi.",
+  322282: "Misi dihentikan karena kendali diambil alih pengguna cloud atau RC.",
+  514120: "Koneksi antara Dock dan drone terputus.",
+  514134: "Curah hujan terlalu tinggi; Dock tidak dapat menjalankan misi.",
+};
+
+function formatDjiErrorId(code: unknown, message = ""): string {
+  const codeStr = String(code ?? "").trim();
+  const num = Number(code);
+  const msg = String(message || "").trim();
+  const known = Number.isFinite(num) ? DJI_ERROR_CODES_ID[num] : "";
+  if (known) return known;
+  if (msg) return msg;
+  if (/^328/.test(codeStr)) {
+    return `Peringatan HMS pada Dock/Drone; cek panel HMS di FlightHub 2 (kode ${codeStr}).`;
+  }
+  if (codeStr) {
+    return `Kendala eksekusi misi di FlightHub 2; cek log detail di FlightHub 2 (kode ${codeStr}).`;
+  }
+  return "Kendala eksekusi misi di FlightHub 2; cek log detail di FlightHub 2.";
+}
+
+function getIssueRecommendation(reasonText = ""): string {
+  const t = reasonText.toLowerCase();
+  if (/ketinggian|max flight altitude|batas tinggi/.test(t)) {
+    return "Evaluasi pengaturan batas ketinggian maksimal di FlightHub 2 atau sesuaikan tinggi waypoint rute terkait sebelum jadwal berikutnya.";
+  }
+  if (/sinyal drone terputus|link|koneksi|offline|discon/.test(t)) {
+    return "Periksa kualitas link O4 / Relay, posisi antena, serta potensi halangan atau interferensi di jalur rute yang terputus.";
+  }
+  if (/angin/.test(t)) {
+    return "Tinjau jadwal terbang di luar jendela angin kencang dan pastikan batas kecepatan angin 10 m/s dipantau sebelum peluncuran.";
+  }
+  if (/baterai/.test(t)) {
+    return "Pastikan pengisian baterai mencapai >= 94% sebelum take-off dan beri jeda pengisian antar slot misi.";
+  }
+  if (/rtk|gnss|satelit/.test(t)) {
+    return "Periksa koneksi base station RTK dan pastikan sinyal satelit konvergen sebelum menjalankan misi.";
+  }
+  if (/hujan|cuaca/.test(t)) {
+    return "Sesuaikan jadwal patroli di luar jam hujan deras dan pastikan sensor cuaca Dock bersih.";
+  }
+  if (/halangan|obstacle/.test(t)) {
+    return "Lakukan inspeksi visual jalur penerbangan terhadap halangan baru seperti pohon, tower, atau kabel.";
+  }
+  if (/nfz|zona larangan|geofence|batas jarak/.test(t)) {
+    return "Tinjau batas geofence / custom flight area di FlightHub 2 terhadap titik waypoint rute terkait.";
+  }
+  if (/hms/.test(t)) {
+    return "Buka panel HMS di FlightHub 2 pada unit terkait untuk melihat peringatan komponen secara detail.";
+  }
+  return "Periksa log eksekusi misi di FlightHub 2 untuk memastikan akar penyebab sebelum jadwal berikutnya.";
+}
+
+function isPendingStatus(m: Record<string, unknown>): boolean {
+  if (String(m.status || "") !== "Hold") return false;
+  const raw = (m.raw_payload as Record<string, unknown> | null)?.status;
+  if (typeof raw === "string" && Number.isNaN(Number(raw))) {
+    return ["waiting", "queue_for_takeoff", "preparing", "executing"].includes(raw.trim().toLowerCase());
+  }
+  const n = Number(raw);
+  return n === 0 || n === 2 || n === 9;
+}
+
+function buildRemarkFromRow(m: Record<string, unknown>): string {
+  const status = String(m.status || "");
+  const rawRemark = String(m.remarks || "").trim();
+  const excs = Array.isArray((m.raw_payload as Record<string, unknown> | null)?.exceptions)
+    ? ((m.raw_payload as Record<string, unknown>).exceptions as Array<Record<string, unknown>>)
+    : [];
+  const firstExc = excs[0];
+  const bareMatch = rawRemark.match(/^(Batal|RTH|Ditunda|Hold):\s*\[(\d+)\]\s*(.*)$/i);
+  if (bareMatch) {
+    const [, prefix, code, rest] = bareMatch;
+    return `${prefix}: ${formatDjiErrorId(code, String(firstExc?.message || rest || ""))}`;
+  }
+  if (rawRemark && !/^FH2 Task:/i.test(rawRemark)) return rawRemark;
+  if (firstExc) {
+    const prefix = status === "RTH" ? "RTH" : status === "Suspend" ? "Ditunda" : status === "Hold" ? "Hold" : "Batal";
+    return `${prefix}: ${formatDjiErrorId(firstExc.code ?? "ERR", String(firstExc.message || ""))}`;
+  }
+  if (status === "Cancel") return "Batal: Misi dihentikan atau gagal dimulai di FlightHub 2.";
+  if (status === "RTH") return "RTH: Kembali sebelum rute selesai penuh.";
+  if (status === "Suspend") return "Ditunda: Misi di-suspend.";
+  return `${status}: Kendala belum dirinci.`;
+}
+
+function summarizeIssuesFromRows(missions: Array<Record<string, unknown>>): MissionIssue[] {
+  const groups = new Map<string, { status: string; reason: string; count: number; routes: Set<string>; times: Set<string> }>();
+  for (const m of missions) {
+    const status = String(m.status || "");
+    if (status === "Selesai" || isPendingStatus(m)) continue;
+    const reason = buildRemarkFromRow(m);
+    const disp = status === "Cancel" ? "Batal" : status;
+    const key = `${disp}::${reason}`;
+    if (!groups.has(key)) {
+      groups.set(key, { status: disp, reason, count: 0, routes: new Set(), times: new Set() });
+    }
+    const g = groups.get(key)!;
+    g.count += 1;
+    if (m.route_code) g.routes.add(String(m.route_code));
+    if (m.start_time) g.times.add(String(m.start_time).slice(0, 5));
+  }
+  return Array.from(groups.values())
+    .sort((a, b) => b.count - a.count)
+    .map((g) => ({
+      status: g.status,
+      reason: g.reason,
+      count: g.count,
+      recurring: g.count >= 2,
+      routes: Array.from(g.routes),
+      times: Array.from(g.times).sort(),
+      recommendation: getIssueRecommendation(g.reason),
+    }));
+}
+
+async function enrichInputFromSupabase(
+  supabase: ReturnType<typeof createClient>,
+  input: MetricsInput,
+): Promise<MetricsInput> {
+  if (!input.periodStart || !input.periodEnd) return input;
+  const isSingleDock = Boolean(input.dockId);
+
+  let dockQuery = supabase.from("docks").select("*").neq("operational_status", "INACTIVE");
+  if (isSingleDock) dockQuery = dockQuery.eq("id", input.dockId);
+  const { data: docks } = await dockQuery;
+  const dockList = (docks ?? []) as Array<Record<string, unknown>>;
+  if (dockList.length === 0) return input;
+  const dockIds = dockList.map((d) => String(d.id));
+
+  const [msnsRes, detsRes, inpsRes, mntRes, incRes] = await Promise.all([
+    supabase
+      .from("flight_missions")
+      .select("mission_id, dock_id, mission_date, start_time, end_time, route_code, fungsi, status, duration_min, distance_km, altitude_m, takeoff_battery_pct, landing_battery_pct, max_wind_ms, remarks, raw_payload")
+      .in("dock_id", dockIds)
+      .gte("mission_date", input.periodStart)
+      .lte("mission_date", input.periodEnd),
+    supabase
+      .from("ai_detections")
+      .select("dock_id, object_type, max_temp_c, detected_at, field_verified_status")
+      .in("dock_id", dockIds)
+      .gte("detected_at", `${input.periodStart}T00:00:00+07:00`)
+      .lte("detected_at", `${input.periodEnd}T23:59:59+07:00`),
+    supabase
+      .from("daily_analyst_inputs")
+      .select("dock_id, report_date, fdr_level, activity_note, activity_reason, non_compliance_reason_category, non_compliance_reason_detail, confirmed_fire_count, confirmed_vehicle_count, confirmed_boat_count, confirmed_human_count")
+      .in("dock_id", dockIds)
+      .gte("report_date", input.periodStart)
+      .lte("report_date", input.periodEnd),
+    supabase
+      .from("maintenance_status_logs")
+      .select("dock_id, tier, summary, performed_at")
+      .in("dock_id", dockIds)
+      .gte("performed_at", `${input.periodStart}T00:00:00+07:00`)
+      .lte("performed_at", `${input.periodEnd}T23:59:59+07:00`)
+      .order("performed_at", { ascending: false })
+      .limit(10),
+    supabase
+      .from("incidents_error_events")
+      .select("dock_id, severity, error_code, description, occurred_at")
+      .in("dock_id", dockIds)
+      .gte("occurred_at", `${input.periodStart}T00:00:00+07:00`)
+      .lte("occurred_at", `${input.periodEnd}T23:59:59+07:00`)
+      .order("occurred_at", { ascending: false })
+      .limit(15),
+  ]);
+
+  const msns = (msnsRes.data ?? []) as Array<Record<string, unknown>>;
+  const activeMsns = msns.filter((m) => m.status !== "Suspend");
+  const dets = (detsRes.data ?? []) as Array<Record<string, unknown>>;
+  const inps = (inpsRes.data ?? []) as Array<Record<string, unknown>>;
+  const mnts = (mntRes.data ?? []) as Array<Record<string, unknown>>;
+  const incs = (incRes.data ?? []) as Array<Record<string, unknown>>;
+
+  const doneCount = activeMsns.filter((m) => m.status === "Selesai").length;
+  const rthCount = activeMsns.filter((m) => m.status === "RTH").length;
+  const holdCount = activeMsns.filter((m) => m.status === "Hold").length;
+  const cancelCount = activeMsns.filter((m) => m.status === "Cancel").length;
+  const fpFlown = activeMsns.filter((m) => (m.status === "Selesai" || m.status === "RTH") && m.fungsi === "FIRE_PATROL").length;
+  const scFlown = activeMsns.filter((m) => (m.status === "Selesai" || m.status === "RTH") && m.fungsi === "SECURITY_PATROL").length;
+  const adhocFlown = activeMsns.filter((m) => (m.status === "Selesai" || m.status === "RTH") && m.fungsi === "AD_HOC").length;
+  const batteryViolations = activeMsns.filter((m) => typeof m.takeoff_battery_pct === "number" && m.takeoff_battery_pct < 94).length;
+
+  const aiHotspot = dets.filter((x) => x.object_type === "HOTSPOT").length;
+  const aiSecurity = dets.filter((x) => x.object_type !== "HOTSPOT").length;
+  const confirmedTotal = inps.reduce(
+    (s, i) => s + Number(i.confirmed_fire_count ?? 0) + Number(i.confirmed_vehicle_count ?? 0) + Number(i.confirmed_boat_count ?? 0) + Number(i.confirmed_human_count ?? 0),
+    0,
+  );
+
+  // Build Dock & Relay alerts only (ignore docked Drone status).
+  const deviceAlerts: DeviceAlertInput[] = [];
+  for (const d of dockList) {
+    const site = String(d.site_code || d.fh2_project_name || "Unit");
+    if (d.dock_active_status === "TIDAK_AKTIF" || (d.dock_active_status == null && d.operational_status === "OFFLINE")) {
+      deviceAlerts.push({ site, device: "Dock", status: "TIDAK_AKTIF", note: String(d.dock_active_note || "Dock offline.") });
+    }
+    if (d.relay_present !== false && d.relay_active_status === "TIDAK_AKTIF") {
+      deviceAlerts.push({ site, device: "Relay", status: "TIDAK_AKTIF", note: String(d.relay_active_note || "Relay tidak aktif.") });
+    }
+  }
+
+  const analystNotes = inps
+    .map((i) => [i.activity_note, i.activity_reason, i.non_compliance_reason_detail].filter(Boolean).join(": "))
+    .filter(Boolean);
+  const maintenanceNotes = [
+    ...dockList.map((d) => (d.device_maintenance_note ? `${d.site_code}: ${d.device_maintenance_note}` : "")).filter(Boolean),
+    ...mnts.map((m) => `${m.tier || "Maintenance"}: ${m.summary || ""}`.trim()).filter(Boolean),
+  ].slice(0, 6);
+
+  const maxWindMs = Math.max(
+    0,
+    ...activeMsns.map((m) => Number(m.max_wind_ms ?? 0)),
+    ...dockList.map((d) => Number(d.last_wind_ms ?? 0)),
+  );
+  const maxBatteryCycles = Math.max(0, ...dockList.map((d) => Number(d.current_battery_cycles ?? 0)));
+  const maxFlightHours = Math.max(0, ...dockList.map((d) => Number(d.total_flight_hours ?? 0)));
+
+  return {
+    ...input,
+    unitCount: dockList.length,
+    fpFlown,
+    scFlown,
+    adhocFlown,
+    effectiveFlown: fpFlown + scFlown + adhocFlown,
+    totalActive: activeMsns.length,
+    doneCount,
+    rthCount,
+    holdCount,
+    cancelCount,
+    batteryViolations,
+    aiTotal: aiHotspot + aiSecurity,
+    aiHotspot,
+    aiSecurity,
+    confirmedTotal,
+    maxWindMs: maxWindMs > 0 ? maxWindMs : input.maxWindMs,
+    maxBatteryCycles: maxBatteryCycles > 0 ? maxBatteryCycles : input.maxBatteryCycles,
+    maxFlightHours: maxFlightHours > 0 ? maxFlightHours : input.maxFlightHours,
+    deviceAlerts,
+    missionIssues: summarizeIssuesFromRows(msns),
+    analystNotes,
+    incidentCount: incs.length,
+    maintenanceNotes,
+  };
 }
 
 function buildRuleBased(m: MetricsInput) {
@@ -57,6 +351,24 @@ function buildRuleBased(m: MetricsInput) {
     `Rasio penyelesaian misi mencapai ${compPct}% (${m.doneCount} selesai, ${m.rthCount} RTH, ${m.holdCount} Hold, ${m.cancelCount} Cancel), ` +
     `dengan ${m.aiTotal} deteksi AI (${m.aiHotspot} hotspot >90 C, ${m.aiSecurity} objek keamanan) dan ${m.confirmedTotal} kasus terkonfirmasi.`;
 
+  if (Array.isArray(m.missionIssues) && m.missionIssues.length > 0) {
+    for (const iss of m.missionIssues) {
+      const routeTxt = iss.routes?.length ? ` [rute: ${iss.routes.slice(0, 4).join(", ")}]` : "";
+      const timeTxt = iss.times?.length ? ` [jam: ${iss.times.slice(0, 4).join(", ")}]` : "";
+      const recurTxt = iss.recurring ? " (berulang)" : "";
+      findings.push(`${iss.count}x ${iss.reason}${recurTxt}${routeTxt}${timeTxt}`);
+      if (iss.recommendation && !actions.includes(iss.recommendation)) {
+        actions.push(iss.recommendation);
+      }
+    }
+  }
+  if (Array.isArray(m.analystNotes) && m.analystNotes.length > 0) {
+    findings.push(`Catatan kegiatan analis: ${m.analystNotes.slice(0, 2).join("; ")}.`);
+  }
+  if (typeof m.incidentCount === "number" && m.incidentCount > 0) {
+    findings.push(`Tercatat ${m.incidentCount} event insiden/HMS pada periode ini.`);
+    actions.push("Tinjau detail event insiden/HMS pada tab Maintenance & HMS untuk mencegah gangguan berulang.");
+  }
   if (deficit > 0) {
     findings.push(`Kekurangan ${deficit} penerbangan terhadap target minimum (${m.targetMinFlights}).`);
     actions.push("Konfirmasi alasan kekurangan (Cuaca, Dock offline, Starlink, Maintenance, atau lainnya) dan sesuaikan jadwal misi.");
@@ -78,7 +390,7 @@ function buildRuleBased(m: MetricsInput) {
     actions.push("Siapkan jadwal lockout bersama GIS HO dan Maintenance Engineer untuk servis Basic.");
   }
   if (Array.isArray(m.deviceAlerts) && m.deviceAlerts.length > 0) {
-    findings.push(`Terdapat ${m.deviceAlerts.length} peringatan status perangkat (Dock/Drone/Relay tidak aktif).`);
+    findings.push(`Terdapat ${m.deviceAlerts.length} peringatan status perangkat (Dock/Relay tidak aktif).`);
     actions.push(`Tindak lanjuti perangkat tidak aktif: ${m.deviceAlerts.slice(0, 3).map((a) => `${a.site} (${a.device})`).join(", ")}.`);
   }
   if (!findings.length) {
@@ -108,10 +420,14 @@ function buildRuleBased(m: MetricsInput) {
 
 async function callGemini(apiKey: string, m: MetricsInput) {
   const prompt = `Anda adalah analis senior operasional DJI Dock 3 & Matrice 4TD di perkebunan sawit.
-Tulis analisis dalam Bahasa Indonesia yang ringkas, faktual, tanpa karakter em dash, tanpa emoji, dan hanya berdasarkan angka berikut (jangan mengarang angka baru):
+Analisis data database aktual berikut dalam Bahasa Indonesia yang ringkas, faktual, teknis, tanpa karakter em dash, tanpa emoji, dan hanya berdasarkan data berikut (jangan mengarang angka baru):
 ${JSON.stringify(m)}
+Fokus penting:
+1. Jelaskan pola masalah yang benar-benar terjadi dari missionIssues (misal alasan Batal/RTH/Suspend, rute mana yang terdampak, jam berapa, apakah berulang >= 2 kali).
+2. Jika ada deviceAlerts (Dock/Relay), analystNotes, maintenanceNotes, atau incidentCount, kaitkan secara relevan. Jangan membahas status drone mati saat berada di dalam dock karena itu perilaku normal.
+3. Berikan rekomendasi tindakan teknis yang konkret di action_items_json.
 Keluarkan JSON murni dengan kunci:
-{"what_happened":"string (apa yang sudah dilakukan/terjadi)","key_findings_json":["string"],"action_items_json":["string (perbaikan ke depan)"],"compliance_note":"string"}`;
+{"what_happened":"string (ringkasan apa yang sudah terjadi beserta masalah utama)","key_findings_json":["string"],"action_items_json":["string (tindak lanjut teknis konkret)"],"compliance_note":"string"}`;
 
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
@@ -134,7 +450,7 @@ Keluarkan JSON murni dengan kunci:
 
 async function callOpenAI(apiKey: string, m: MetricsInput) {
   const prompt = `Anda adalah analis senior operasional DJI Dock 3 & Matrice 4TD di perkebunan sawit.
-Tulis analisis dalam Bahasa Indonesia yang ringkas, faktual, tanpa karakter em dash, tanpa emoji, hanya berdasarkan data ini:
+Analisis data database aktual berikut dalam Bahasa Indonesia yang ringkas, faktual, teknis, tanpa karakter em dash, tanpa emoji, hanya berdasarkan data ini:
 ${JSON.stringify(m)}
 Keluarkan JSON murni: {"what_happened":"string","key_findings_json":["string"],"action_items_json":["string"],"compliance_note":"string"}`;
 
@@ -167,6 +483,19 @@ Deno.serve(async (req) => {
     return jsonResponse({ error: "Invalid JSON payload" }, 400);
   }
 
+  const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
+  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+  const supabase = supabaseUrl && serviceRoleKey ? createClient(supabaseUrl, serviceRoleKey) : null;
+
+  // Enrich directly from Supabase database so Gemini and fallback always analyze real records.
+  if (supabase && input.scope !== "region") {
+    try {
+      input = await enrichInputFromSupabase(supabase, input);
+    } catch {
+      // Keep client-provided metrics if DB enrichment fails.
+    }
+  }
+
   let result = null;
   const geminiKey = Deno.env.get("GEMINI_API_KEY") ?? "";
   const openaiKey = Deno.env.get("OPENAI_API_KEY") ?? "";
@@ -182,22 +511,23 @@ Deno.serve(async (req) => {
     result = buildRuleBased(input);
   }
 
-  const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
-  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-  if (supabaseUrl && serviceRoleKey) {
-    const supabase = createClient(supabaseUrl, serviceRoleKey);
-    await supabase.from("ai_analysis_reports").insert({
-      horizon: input.horizon,
-      dock_id: input.dockId || null,
-      period_start: input.periodStart,
-      period_end: input.periodEnd,
-      engine: result.engine,
-      what_happened: result.what_happened,
-      key_findings_json: result.key_findings_json ?? [],
-      action_items_json: result.action_items_json ?? [],
-      compliance_note: result.compliance_note ?? "",
-    });
+  const generatedAt = new Date().toISOString();
+  const record = {
+    horizon: input.horizon,
+    dock_id: input.dockId || null,
+    period_start: input.periodStart,
+    period_end: input.periodEnd,
+    engine: result.engine,
+    what_happened: result.what_happened,
+    key_findings_json: result.key_findings_json ?? [],
+    action_items_json: result.action_items_json ?? [],
+    compliance_note: result.compliance_note ?? "",
+    generated_at: generatedAt,
+  };
+
+  if (supabase) {
+    await supabase.from("ai_analysis_reports").insert(record);
   }
 
-  return jsonResponse({ ok: true, analysis: result });
+  return jsonResponse({ ok: true, analysis: record });
 });

@@ -9,6 +9,7 @@ import {
   buildMissionRemarkId,
   getMissionDisplayStatus,
   computeMissionAltitudeFromTrack,
+  summarizeMissionIssues,
 } from "../js/rules/ikRules.js";
 import { aggregateWeeklyRows, buildRegionHeadEmail } from "../js/services/reportEngine.js";
 import {
@@ -324,5 +325,54 @@ test("computeMissionAltitudeFromTrack uses mission cruising altitude instead of 
   assert.equal(computeMissionAltitudeFromTrack(pts), 80);
   assert.equal(computeMissionAltitudeFromTrack([{ height: 0 }, { height: 5 }]), null);
   assert.equal(computeMissionAltitudeFromTrack([]), null);
+});
+
+test("summarizeMissionIssues groups recurring Cancel reasons with routes, times, and recommendations", () => {
+  const sample = [
+    { status: "Selesai", route_code: "SC-01", start_time: "07:00" },
+    { status: "Hold", raw_payload: { status: "waiting" }, route_code: "SC-02", start_time: "18:00" },
+    { status: "Cancel", route_code: "FP-01", start_time: "08:00", remarks: "Batal: [321513]" },
+    { status: "Cancel", route_code: "FP-01", start_time: "10:00", remarks: "Batal: [321513]" },
+    { status: "Cancel", route_code: "SC-03", start_time: "12:00", remarks: "Batal: [321775]" },
+  ];
+  const issues = summarizeMissionIssues(sample);
+  assert.equal(issues.length, 2);
+  assert.equal(issues[0].count, 2);
+  assert.equal(issues[0].recurring, true);
+  assert.ok(issues[0].reason.includes("batas ketinggian"));
+  assert.deepEqual(issues[0].routes, ["FP-01"]);
+  assert.deepEqual(issues[0].times, ["08:00", "10:00"]);
+  assert.ok(issues[0].recommendation.toLowerCase().includes("ketinggian"));
+  assert.ok(issues[1].recommendation.toLowerCase().includes("link o4 / relay"));
+
+  const analysis = buildRuleBasedAnalysis({
+    scope: "unit",
+    horizon: "daily",
+    periodStart: "2026-12-21",
+    periodEnd: "2026-12-21",
+    unitLabel: "Station ID D3-THP6-1-Kantor",
+    targetMinFlights: 3,
+    fpFlown: 0,
+    scFlown: 1,
+    adhocFlown: 0,
+    effectiveFlown: 1,
+    totalActive: 4,
+    doneCount: 1,
+    rthCount: 0,
+    holdCount: 0,
+    cancelCount: 3,
+    batteryViolations: 0,
+    aiTotal: 0,
+    aiHotspot: 0,
+    aiSecurity: 0,
+    confirmedTotal: 0,
+    avgScorePct: 40,
+    missionIssues: issues,
+    analystNotes: ["Catatan: Angin kencang siang hari"],
+    incidentCount: 2,
+  });
+  assert.ok(analysis.key_findings_json.some((f) => f.includes("2x") && f.includes("berulang") && f.includes("FP-01")));
+  assert.ok(analysis.key_findings_json.some((f) => f.includes("insiden/HMS")));
+  assert.ok(analysis.action_items_json.some((a) => a.toLowerCase().includes("ketinggian")));
 });
 
