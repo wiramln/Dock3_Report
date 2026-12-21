@@ -479,13 +479,32 @@ Deno.serve(async (req) => {
               upd.duration_min = Math.round((track.flight_duration / 60) * 10) / 10;
             }
             if (Array.isArray(track.points) && track.points.length > 0) {
-              let maxH: number | null = null;
+              const cruisingHeights: number[] = [];
               for (const pt of track.points as Array<Record<string, unknown>>) {
-                if (typeof pt.height === "number" && (maxH === null || pt.height > maxH)) {
-                  maxH = pt.height;
+                if (typeof pt.height === "number" && Number.isFinite(pt.height) && pt.height >= 15) {
+                  cruisingHeights.push(pt.height);
                 }
               }
-              if (maxH !== null) upd.altitude_m = Math.round(maxH);
+              if (cruisingHeights.length > 0) {
+                // Ignore RTH/takeoff/landing spikes by picking the dominant cruising altitude (5m bucket mode),
+                // falling back to median when heights vary continuously (e.g. terrain following).
+                const buckets = new Map<number, number[]>();
+                for (const h of cruisingHeights) {
+                  const key = Math.round(h / 5) * 5;
+                  const arr = buckets.get(key);
+                  if (arr) arr.push(h);
+                  else buckets.set(key, [h]);
+                }
+                let bestArr: number[] = [];
+                for (const arr of buckets.values()) {
+                  if (arr.length > bestArr.length) bestArr = arr;
+                }
+                const target = bestArr.length >= cruisingHeights.length * 0.2 ? bestArr : cruisingHeights;
+                const sorted = [...target].sort((a, b) => a - b);
+                const mid = Math.floor(sorted.length / 2);
+                const medianH = sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+                upd.altitude_m = Math.round(medianH);
+              }
             }
             if (Object.keys(upd).length > 1) {
               await supabase.from("flight_missions").update(upd).eq("mission_id", mr.mission_id);

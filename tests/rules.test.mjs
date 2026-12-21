@@ -8,6 +8,7 @@ import {
   buildDeviceHealthAlerts,
   buildMissionRemarkId,
   getMissionDisplayStatus,
+  computeMissionAltitudeFromTrack,
 } from "../js/rules/ikRules.js";
 import { aggregateWeeklyRows, buildRegionHeadEmail } from "../js/services/reportEngine.js";
 import {
@@ -311,5 +312,17 @@ test("getMissionDisplayStatus distinguishes Terjadwal, Persiapan, Berjalan, Hold
     remarks: "Batal: [999123]",
   });
   assert.ok(rUnknown.includes("999123"));
+});
+
+test("computeMissionAltitudeFromTrack uses mission cruising altitude instead of RTH height", () => {
+  const pts = [
+    { height: 0 }, { height: 10 }, { height: 40 },
+    ...Array.from({ length: 20 }, (_, i) => ({ height: 80 + (i % 3 === 0 ? 0.4 : -0.3) })),
+    ...Array.from({ length: 6 }, () => ({ height: 130 })),
+    { height: 50 }, { height: 12 }, { height: 0 },
+  ];
+  assert.equal(computeMissionAltitudeFromTrack(pts), 80);
+  assert.equal(computeMissionAltitudeFromTrack([{ height: 0 }, { height: 5 }]), null);
+  assert.equal(computeMissionAltitudeFromTrack([]), null);
 });
 

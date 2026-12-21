@@ -422,3 +422,35 @@ export function getHorizonDays(horizon) {
   if (horizon === "bimonthly") return 60;
   return 365;
 }
+
+/**
+ * Estimates the mission cruising altitude (in meters) from FlightHub 2 track points,
+ * excluding takeoff/landing (<15m) and higher RTH return segments via 5m-bucket mode
+ * with a median fallback for terrain-following flights.
+ */
+export function computeMissionAltitudeFromTrack(points = []) {
+  if (!Array.isArray(points) || points.length === 0) return null;
+  const cruising = [];
+  for (const pt of points) {
+    if (pt && typeof pt.height === "number" && Number.isFinite(pt.height) && pt.height >= 15) {
+      cruising.push(pt.height);
+    }
+  }
+  if (cruising.length === 0) return null;
+  const buckets = new Map();
+  for (const h of cruising) {
+    const key = Math.round(h / 5) * 5;
+    const arr = buckets.get(key);
+    if (arr) arr.push(h);
+    else buckets.set(key, [h]);
+  }
+  let bestArr = [];
+  for (const arr of buckets.values()) {
+    if (arr.length > bestArr.length) bestArr = arr;
+  }
+  const target = bestArr.length >= cruising.length * 0.2 ? bestArr : cruising;
+  const sorted = [...target].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  const median = sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  return Math.round(median);
+}
