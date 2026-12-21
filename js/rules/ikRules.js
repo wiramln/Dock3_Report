@@ -316,28 +316,35 @@ export const DJI_ERROR_CODES_ID = {
 };
 
 export function formatDjiErrorId(code, message = "") {
+  const codeStr = String(code ?? "").trim();
   const num = Number(code);
   const msg = String(message || "").trim();
   const known = Number.isFinite(num) ? DJI_ERROR_CODES_ID[num] : "";
   if (known) return known;
   if (msg) return msg;
-  return "Kendala teknis FlightHub 2.";
+  if (/^328/.test(codeStr)) {
+    return `Peringatan HMS pada Dock/Drone; cek panel HMS di FlightHub 2 (kode ${codeStr}).`;
+  }
+  if (codeStr) {
+    return `Kendala eksekusi misi di FlightHub 2; cek log detail di FlightHub 2 (kode ${codeStr}).`;
+  }
+  return "Kendala eksekusi misi di FlightHub 2; cek log detail di FlightHub 2.";
 }
 
 export function buildMissionRemarkId(mission = {}) {
   const status = String(mission.status || "");
   const rawRemark = String(mission.remarks || "").trim();
   const isGenericFh2 = /^FH2 Task:/i.test(rawRemark);
+  const excs = Array.isArray(mission.raw_payload?.exceptions) ? mission.raw_payload.exceptions : [];
+  const firstExc = excs[0];
   const bareCodeMatch = rawRemark.match(/^(Batal|RTH|Ditunda|Hold):\s*\[(\d+)\]\s*(.*)$/i);
   if (bareCodeMatch) {
     const [, prefix, code, rest] = bareCodeMatch;
-    return `${prefix}: ${formatDjiErrorId(code, rest)}`;
+    return `${prefix}: ${formatDjiErrorId(code, firstExc?.message || rest)}`;
   }
 
   const rawStatus = mission.raw_payload?.status;
   const rawStr = typeof rawStatus === "string" ? rawStatus.trim().toLowerCase() : "";
-  const excs = Array.isArray(mission.raw_payload?.exceptions) ? mission.raw_payload.exceptions : [];
-  const firstExc = excs[0];
   const excText = firstExc ? formatDjiErrorId(firstExc.code ?? "ERR", firstExc.message) : "";
   const rawReason = String(excText || mission.raw_payload?.reason || mission.raw_payload?.error_message || "").trim();
 

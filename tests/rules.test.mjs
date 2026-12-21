@@ -300,5 +300,16 @@ test("getMissionDisplayStatus distinguishes Terjadwal, Persiapan, Berjalan, Hold
   });
   assert.ok(r321513.includes("batas ketinggian"));
   assert.ok(!r321513.includes("321513"));
+  const rHms = buildMissionRemarkId({
+    status: "Cancel",
+    remarks: "Batal: [328001]",
+  });
+  assert.ok(rHms.includes("HMS"));
+  assert.ok(rHms.includes("328001"));
+  const rUnknown = buildMissionRemarkId({
+    status: "Cancel",
+    remarks: "Batal: [999123]",
+  });
+  assert.ok(rUnknown.includes("999123"));
 });
 
