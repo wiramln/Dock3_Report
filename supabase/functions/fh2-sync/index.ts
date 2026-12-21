@@ -202,7 +202,10 @@ Deno.serve(async (req) => {
           }
         }
 
-        await supabase.from("docks").update(patch).eq("id", dockRow.id);
+        const { error: updErr } = await supabase.from("docks").update(patch).eq("id", dockRow.id);
+        if (updErr) {
+          warnings.push(`Update dock ${projectName}: ${updErr.message}`);
+        }
       }
 
       // Confirmed live: GET /openapi/v2.0/wayline returns { list: [{ id, name, ... }] }

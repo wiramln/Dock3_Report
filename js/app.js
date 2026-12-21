@@ -1222,7 +1222,9 @@ function wireEvents() {
     }
     try {
       const out = await triggerFh2Sync();
-      showFeedback("sync-feedback", `Sinkronisasi selesai: ${out?.projects ?? 0} project diproses.`);
+      const warnCount = Array.isArray(out?.warnings) ? out.warnings.length : 0;
+      const warnMsg = warnCount ? ` | Peringatan (${warnCount}): ${out.warnings.slice(0, 2).join("; ")}` : "";
+      showFeedback("sync-feedback", `Sinkronisasi selesai: ${out?.projects ?? 0} project diproses.${warnMsg}`, warnCount > 0);
       await refreshLiveIfAuthed();
       populateSelects();
       renderAll();
