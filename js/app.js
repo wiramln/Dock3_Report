@@ -643,7 +643,13 @@ function renderReports(docks, complianceMap, metrics, analysis) {
           </table>
         </div>`;
       }
-      return stationEntries.map(([stId, msns]) => {
+      return stationEntries.map(([stId, rawMsns]) => {
+        const msns = [...rawMsns].sort((a, b) => {
+          const ta = String(a.start_time || "").trim() || (a.started_at ? String(a.started_at).slice(11, 19) : "99:99:99");
+          const tb = String(b.start_time || "").trim() || (b.started_at ? String(b.started_at).slice(11, 19) : "99:99:99");
+          if (ta !== tb) return ta.localeCompare(tb);
+          return String(a.mission_id || "").localeCompare(String(b.mission_id || ""));
+        });
         const dObj = docks.find((d) => (d.station_id || d.fh2_project_name || d.site_code) === stId)
           || state.docks.find((d) => (d.station_id || d.fh2_project_name || d.site_code) === stId);
         const stDocks = dObj ? [dObj] : [];
