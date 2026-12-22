@@ -194,35 +194,35 @@ export function buildRuleBasedAnalysis(metrics) {
   }
   if (typeof metrics.incidentCount === "number" && metrics.incidentCount > 0) {
     findings.push(`Tercatat ${metrics.incidentCount} event insiden/HMS pada periode ini.`);
-    actions.push("Tinjau detail event insiden/HMS pada tab Maintenance & HMS untuk mencegah gangguan berulang.");
+    actions.push("Kami akan meninjau detail event insiden/HMS pada tab Maintenance & HMS untuk mencegah gangguan berulang.");
   }
   if (deficit > 0) {
     findings.push(`Terdapat kekurangan ${deficit} penerbangan terhadap batas minimum ${metrics.targetMinFlights} penerbangan.`);
-    actions.push("Catat alasan kekurangan pada Input Harian Tim (Cuaca, Dock offline, Starlink, Maintenance, atau lainnya) dan sesuaikan jadwal hari berikutnya.");
+    actions.push("Kami akan menelusuri dan mendokumentasikan penyebab kekurangan (Cuaca, Dock offline, Starlink, Maintenance, atau lainnya) serta menyesuaikan jadwal hari berikutnya.");
   }
   if (metrics.batteryViolations > 0) {
-    findings.push(`Terdeteksi ${metrics.batteryViolations} pelanggaran baterai take-off di bawah 94% (IK Rev 03).`);
-    actions.push("Tahan peluncuran misi hingga pengisian mencapai >= 94% dan perpanjang jeda pengisian baterai antar slot.");
+    findings.push(`Terdeteksi ${metrics.batteryViolations} penerbangan dengan baterai take-off di bawah 94% (IK Rev 03).`);
+    actions.push("Kami akan mengevaluasi jeda pengisian baterai antar slot dan menyesuaikan jadwal agar peluncuran dilakukan pada >= 94%.");
   }
   if (typeof metrics.maxWindMs === "number" && metrics.maxWindMs > MAX_WIND_MS) {
     findings.push(`Kecepatan angin puncak mencapai ${metrics.maxWindMs} m/s, melewati batas keselamatan ${MAX_WIND_MS} m/s.`);
-    actions.push("Evaluasi ulang jam terbang harian pada jendela angin tinggi dan verifikasi catatan RTH otomatis.");
+    actions.push("Kami akan mengevaluasi ulang jam terbang harian pada jendela angin tinggi serta memverifikasi catatan RTH otomatis.");
   }
   if (typeof metrics.maxBatteryCycles === "number" && metrics.maxBatteryCycles >= 340) {
     findings.push(`Siklus baterai tertinggi mencapai ${metrics.maxBatteryCycles}/${MAINTENANCE_LIMITS.batteryCycles} cycle.`);
-    actions.push("Ajukan pengadaan baterai pengganti sebelum menyentuh batas 400 cycle.");
+    actions.push("Kami akan menyiapkan pengajuan pengadaan baterai pengganti sebelum menyentuh batas 400 cycle.");
   }
   if (typeof metrics.maxFlightHours === "number" && metrics.maxFlightHours >= 420) {
     findings.push(`Jam terbang kumulatif mencapai ${metrics.maxFlightHours}/${MAINTENANCE_LIMITS.basicHours} jam menuju servis Basic 6 bulan.`);
-    actions.push("Koordinasikan jadwal lockout bersama GIS HO dan Maintenance Engineer untuk servis Basic.");
+    actions.push("Kami akan mengoordinasikan jadwal lockout bersama Maintenance Engineer untuk pelaksanaan servis Basic.");
   }
   if (Array.isArray(metrics.deviceAlerts) && metrics.deviceAlerts.length > 0) {
     findings.push(`Terdapat ${metrics.deviceAlerts.length} peringatan status perangkat (Dock/Relay tidak aktif).`);
-    actions.push("Tindak lanjuti perangkat tidak aktif: " + metrics.deviceAlerts.slice(0, 3).map((a) => `${a.site} (${a.device})`).join(", ") + ".");
+    actions.push("Kami akan menindaklanjuti perangkat tidak aktif: " + metrics.deviceAlerts.slice(0, 3).map((a) => `${a.site} (${a.device})`).join(", ") + ".");
   }
   if (!findings.length) {
     findings.push("Seluruh indikator kepatuhan, baterai, perangkat, dan keselamatan berada dalam batas normal.");
-    actions.push("Pertahankan konsistensi jadwal patroli harian dan lanjutkan pemantauan konektivitas Starlink, relay, serta siklus baterai.");
+    actions.push("Kami akan mempertahankan konsistensi jadwal patroli harian dan melanjutkan pemantauan konektivitas Starlink, relay, serta siklus baterai.");
   }
 
   const scopeLabel = metrics.scope === "overall"
@@ -476,33 +476,33 @@ export function computeMissionAltitudeFromTrack(points = []) {
 function getIssueRecommendation(reasonText = "") {
   const t = String(reasonText).toLowerCase();
   if (/ketinggian|max flight altitude|batas tinggi/.test(t)) {
-    return "Evaluasi pengaturan batas ketinggian maksimal di FlightHub 2 atau sesuaikan tinggi waypoint rute terkait sebelum jadwal berikutnya.";
+    return "Kami akan mengevaluasi pengaturan batas ketinggian maksimal di FlightHub 2 dan menyesuaikan tinggi waypoint rute terkait sebelum jadwal berikutnya.";
   }
   if (/sinyal drone terputus|link|koneksi|offline|discon/.test(t)) {
-    return "Periksa kualitas link O4 / Relay, posisi antena, serta potensi halangan atau interferensi di jalur rute yang terputus.";
+    return "Kami akan memeriksa kualitas link O4 / Relay, posisi antena, serta potensi halangan atau interferensi di jalur rute yang terputus.";
   }
   if (/angin/.test(t)) {
-    return "Tinjau jadwal terbang di luar jendela angin kencang dan pastikan batas kecepatan angin 10 m/s dipantau sebelum peluncuran.";
+    return "Kami akan meninjau jadwal terbang di luar jendela angin kencang dan memantau batas kecepatan angin 10 m/s sebelum peluncuran.";
   }
   if (/baterai/.test(t)) {
-    return "Pastikan pengisian baterai mencapai >= 94% sebelum take-off dan beri jeda pengisian antar slot misi.";
+    return "Kami akan memastikan pengisian baterai mencapai >= 94% sebelum take-off dan mengatur jeda pengisian antar slot misi.";
   }
   if (/rtk|gnss|satelit/.test(t)) {
-    return "Periksa koneksi base station RTK dan pastikan sinyal satelit konvergen sebelum menjalankan misi.";
+    return "Kami akan memeriksa koneksi base station RTK dan memastikan sinyal satelit konvergen sebelum misi dijalankan.";
   }
   if (/hujan|cuaca/.test(t)) {
-    return "Sesuaikan jadwal patroli di luar jam hujan deras dan pastikan sensor cuaca Dock bersih.";
+    return "Kami akan menyesuaikan jadwal patroli di luar jam hujan deras dan mengecek kebersihan sensor cuaca Dock.";
   }
   if (/halangan|obstacle/.test(t)) {
-    return "Lakukan inspeksi visual jalur penerbangan terhadap halangan baru seperti pohon, tower, atau kabel.";
+    return "Kami akan melakukan inspeksi jalur penerbangan terhadap potensi halangan baru seperti pohon, tower, atau kabel.";
   }
   if (/nfz|zona larangan|geofence|batas jarak/.test(t)) {
-    return "Tinjau batas geofence / custom flight area di FlightHub 2 terhadap titik waypoint rute terkait.";
+    return "Kami akan meninjau batas geofence / custom flight area di FlightHub 2 terhadap titik waypoint rute terkait.";
   }
   if (/hms/.test(t)) {
-    return "Buka panel HMS di FlightHub 2 pada unit terkait untuk melihat peringatan komponen secara detail.";
+    return "Kami akan membuka panel HMS di FlightHub 2 pada unit terkait untuk menganalisis peringatan komponen secara detail.";
   }
-  return "Periksa log eksekusi misi di FlightHub 2 untuk memastikan akar penyebab sebelum jadwal berikutnya.";
+  return "Kami akan memeriksa log eksekusi misi di FlightHub 2 untuk memastikan akar penyebab sebelum jadwal berikutnya.";
 }
 
 /**
