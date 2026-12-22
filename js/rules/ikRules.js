@@ -173,10 +173,10 @@ export function buildRuleBasedAnalysis(metrics) {
   const actions = [];
 
   const whatHappened =
-    `${metrics.unitLabel} pada periode ${metrics.periodStart} s.d. ${metrics.periodEnd} (${metrics.horizon}) mencatat ${metrics.effectiveFlown} penerbangan yang memenuhi target ` +
-    `(FP: ${metrics.fpFlown}, SC: ${metrics.scFlown}, Ad-Hoc: ${metrics.adhocFlown}) terhadap batas minimum ${metrics.targetMinFlights} penerbangan. ` +
-    `Tingkat penyelesaian misi berada di angka ${compPct}% (${metrics.doneCount} selesai, ${metrics.rthCount} RTH, ${metrics.holdCount} Hold, ${metrics.cancelCount} Cancel), ` +
-    `dengan ${metrics.aiTotal} deteksi AI (${metrics.aiHotspot} titik panas >90 C, ${metrics.aiSecurity} objek keamanan) dan ${metrics.confirmedTotal} kasus terkonfirmasi.`;
+    `Pada periode ${metrics.periodStart} s.d. ${metrics.periodEnd} (${metrics.horizon}), kami mencatat operasional ${metrics.unitLabel} sebanyak ${metrics.effectiveFlown} penerbangan yang memenuhi target ` +
+    `(FP: ${metrics.fpFlown}, SC: ${metrics.scFlown}, Ad-Hoc: ${metrics.adhocFlown}) dari target minimum ${metrics.targetMinFlights} penerbangan. ` +
+    `Tingkat penyelesaian misi mencapai ${compPct}% (${metrics.doneCount} selesai, ${metrics.rthCount} RTH, ${metrics.holdCount} Hold, ${metrics.cancelCount} Cancel), ` +
+    `dengan ${metrics.aiTotal} deteksi objek (${metrics.aiHotspot} titik panas >90 C, ${metrics.aiSecurity} objek keamanan) dan ${metrics.confirmedTotal} kasus terkonfirmasi di lapangan.`;
 
   if (Array.isArray(metrics.missionIssues) && metrics.missionIssues.length > 0) {
     for (const iss of metrics.missionIssues) {
@@ -190,18 +190,18 @@ export function buildRuleBasedAnalysis(metrics) {
     }
   }
   if (Array.isArray(metrics.analystNotes) && metrics.analystNotes.length > 0) {
-    findings.push(`Catatan kegiatan analis: ${metrics.analystNotes.slice(0, 2).join("; ")}.`);
+    findings.push(`Catatan kegiatan lapangan: ${metrics.analystNotes.slice(0, 2).join("; ")}.`);
   }
   if (typeof metrics.incidentCount === "number" && metrics.incidentCount > 0) {
     findings.push(`Tercatat ${metrics.incidentCount} event insiden/HMS pada periode ini.`);
-    actions.push("Kami akan meninjau detail event insiden/HMS pada tab Maintenance & HMS untuk mencegah gangguan berulang.");
+    actions.push("Kami akan meninjau detail event insiden dan peringatan HMS bersama tim pemeliharaan untuk mencegah gangguan berulang.");
   }
   if (deficit > 0) {
-    findings.push(`Terdapat kekurangan ${deficit} penerbangan terhadap batas minimum ${metrics.targetMinFlights} penerbangan.`);
-    actions.push("Kami akan menelusuri dan mendokumentasikan penyebab kekurangan (Cuaca, Dock offline, Starlink, Maintenance, atau lainnya) serta menyesuaikan jadwal hari berikutnya.");
+    findings.push(`Terdapat selisih ${deficit} penerbangan dari target minimum ${metrics.targetMinFlights} penerbangan.`);
+    actions.push("Kami akan menelusuri dan mendokumentasikan penyebab kekurangan berdasarkan verifikasi lapangan serta menyesuaikan jadwal hari berikutnya.");
   }
   if (metrics.batteryViolations > 0) {
-    findings.push(`Terdeteksi ${metrics.batteryViolations} penerbangan dengan baterai take-off di bawah 94% (IK Rev 03).`);
+    findings.push(`Tercatat ${metrics.batteryViolations} penerbangan dengan baterai take-off di bawah 94% (IK Rev 03).`);
     actions.push("Kami akan mengevaluasi jeda pengisian baterai antar slot dan menyesuaikan jadwal agar peluncuran dilakukan pada >= 94%.");
   }
   if (typeof metrics.maxWindMs === "number" && metrics.maxWindMs > MAX_WIND_MS) {
@@ -214,7 +214,7 @@ export function buildRuleBasedAnalysis(metrics) {
   }
   if (typeof metrics.maxFlightHours === "number" && metrics.maxFlightHours >= 420) {
     findings.push(`Jam terbang kumulatif mencapai ${metrics.maxFlightHours}/${MAINTENANCE_LIMITS.basicHours} jam menuju servis Basic 6 bulan.`);
-    actions.push("Kami akan mengoordinasikan jadwal lockout bersama Maintenance Engineer untuk pelaksanaan servis Basic.");
+    actions.push("Kami akan mengoordinasikan jadwal lockout bersama tim pemeliharaan untuk pelaksanaan servis Basic.");
   }
   if (Array.isArray(metrics.deviceAlerts) && metrics.deviceAlerts.length > 0) {
     findings.push(`Terdapat ${metrics.deviceAlerts.length} peringatan status perangkat (Dock/Relay tidak aktif).`);
@@ -226,15 +226,15 @@ export function buildRuleBasedAnalysis(metrics) {
   }
 
   const scopeLabel = metrics.scope === "overall"
-    ? "Summary Operasional Keseluruhan"
+    ? "operasional seluruh armada"
     : metrics.scope === "region"
-      ? `Region ${metrics.unitLabel}`
-      : metrics.unitLabel;
+      ? `operasional Region ${metrics.unitLabel}`
+      : `operasional ${metrics.unitLabel}`;
 
   const complianceNote =
     deficit === 0 && metrics.batteryViolations === 0
-      ? `${scopeLabel}: batas minimum ${metrics.targetMinFlights} penerbangan terpenuhi tanpa pelanggaran baterai (skor evaluasi: ${metrics.avgScorePct ?? "-"}%).`
-      : `${scopeLabel}: perlu perhatian dengan kekurangan ${deficit} misi dan ${metrics.batteryViolations} pelanggaran baterai (skor evaluasi: ${metrics.avgScorePct ?? "-"}%).`;
+      ? `Secara keseluruhan, ${scopeLabel} memenuhi target minimum ${metrics.targetMinFlights} penerbangan tanpa pelanggaran baterai (skor evaluasi: ${metrics.avgScorePct ?? "-"}%).`
+      : `Secara keseluruhan, ${scopeLabel} masih memerlukan tindak lanjut pada selisih ${deficit} misi dan ${metrics.batteryViolations} catatan baterai di bawah 94% (skor evaluasi: ${metrics.avgScorePct ?? "-"}%).`;
 
   return {
     engine: "RULE_BASED_FALLBACK",

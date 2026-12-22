@@ -198,7 +198,7 @@ test("buildRuleBasedAnalysis supports overall and region scopes with deviceAlert
     deviceAlerts: [{ site: "GAN3", device: "Relay", status: "TIDAK_AKTIF", note: "Offline" }],
   });
   assert.equal(out.scope, "overall");
-  assert.ok(out.compliance_note.includes("Summary Operasional Keseluruhan"));
+  assert.ok(out.compliance_note.includes("operasional seluruh armada"));
   assert.ok(out.key_findings_json.some((f) => f.includes("Relay")));
 });
 

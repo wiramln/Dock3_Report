@@ -289,7 +289,7 @@ function renderAiBox(el, analysis) {
   const actions = (analysis.action_items_json || []).map((a) => `<li>${escapeHtml(a)}</li>`).join("");
   el.innerHTML = `
     <div class="ai-box-meta">${engineLabel}</div>
-    <h3>Apa yang Terjadi &amp; Apa yang Perlu Dilakukan</h3>
+    <h3>Ringkasan Operasional &amp; Rencana Tindak Lanjut</h3>
     <p>${escapeHtml(analysis.what_happened)}</p>
     <div class="ai-cols">
       <div>
@@ -297,11 +297,11 @@ function renderAiBox(el, analysis) {
         <ul>${findings}</ul>
       </div>
       <div>
-        <h4>Tindakan yang Perlu Dilakukan</h4>
+        <h4>Rencana Tindak Lanjut Kami</h4>
         <ul>${actions}</ul>
       </div>
     </div>
-    <p class="legend-note" style="margin:10px 0 0;"><strong>Catatan Kepatuhan:</strong> ${escapeHtml(analysis.compliance_note)}</p>
+    <p class="legend-note" style="margin:10px 0 0;"><strong>Kesimpulan:</strong> ${escapeHtml(analysis.compliance_note)}</p>
   `;
 }
 
@@ -348,7 +348,7 @@ function renderOverallAiBox(el, contextPrefix) {
         <ul>${findings}</ul>
       </div>
       <div>
-        <h4>Perbaikan &amp; Tindak Lanjut ke Depan</h4>
+        <h4>Rencana Tindak Lanjut Kami</h4>
         <ul>${actions}</ul>
       </div>
     </div>
@@ -698,7 +698,7 @@ function renderReports(docks, complianceMap, metrics, analysis) {
             <p style="margin:4px 0 8px;">${escapeHtml(stAnalysis.what_happened)}</p>
             <div class="ai-cols">
               <div><strong>Temuan Utama &amp; Pola Masalah</strong><ul>${stFindings}</ul></div>
-              <div><strong>Tindak Lanjut Teknis</strong><ul>${stActions}</ul></div>
+              <div><strong>Rencana Tindak Lanjut Kami</strong><ul>${stActions}</ul></div>
             </div>
           </div>` : "";
         return `

@@ -346,10 +346,10 @@ function buildRuleBased(m: MetricsInput) {
   const actions: string[] = [];
 
   const whatHappened =
-    `${m.unitLabel} pada periode ${m.periodStart} s.d. ${m.periodEnd} (${m.horizon}) mencatat ${m.effectiveFlown} penerbangan memenuhi target ` +
-    `(FP: ${m.fpFlown}, SC: ${m.scFlown}, Ad-Hoc: ${m.adhocFlown}) terhadap batas minimum ${m.targetMinFlights} penerbangan. ` +
-    `Rasio penyelesaian misi mencapai ${compPct}% (${m.doneCount} selesai, ${m.rthCount} RTH, ${m.holdCount} Hold, ${m.cancelCount} Cancel), ` +
-    `dengan ${m.aiTotal} deteksi AI (${m.aiHotspot} hotspot >90 C, ${m.aiSecurity} objek keamanan) dan ${m.confirmedTotal} kasus terkonfirmasi.`;
+    `Pada periode ${m.periodStart} s.d. ${m.periodEnd} (${m.horizon}), kami mencatat operasional ${m.unitLabel} sebanyak ${m.effectiveFlown} penerbangan yang memenuhi target ` +
+    `(FP: ${m.fpFlown}, SC: ${m.scFlown}, Ad-Hoc: ${m.adhocFlown}) dari target minimum ${m.targetMinFlights} penerbangan. ` +
+    `Tingkat penyelesaian misi mencapai ${compPct}% (${m.doneCount} selesai, ${m.rthCount} RTH, ${m.holdCount} Hold, ${m.cancelCount} Cancel), ` +
+    `dengan ${m.aiTotal} deteksi objek (${m.aiHotspot} hotspot >90 C, ${m.aiSecurity} objek keamanan) dan ${m.confirmedTotal} kasus terkonfirmasi di lapangan.`;
 
   if (Array.isArray(m.missionIssues) && m.missionIssues.length > 0) {
     for (const iss of m.missionIssues) {
@@ -363,23 +363,23 @@ function buildRuleBased(m: MetricsInput) {
     }
   }
   if (Array.isArray(m.analystNotes) && m.analystNotes.length > 0) {
-    findings.push(`Catatan kegiatan analis: ${m.analystNotes.slice(0, 2).join("; ")}.`);
+    findings.push(`Catatan kegiatan lapangan: ${m.analystNotes.slice(0, 2).join("; ")}.`);
   }
   if (typeof m.incidentCount === "number" && m.incidentCount > 0) {
     findings.push(`Tercatat ${m.incidentCount} event insiden/HMS pada periode ini.`);
-    actions.push("Kami akan meninjau detail event insiden/HMS pada tab Maintenance & HMS untuk mencegah gangguan berulang.");
+    actions.push("Kami akan meninjau detail event insiden dan peringatan HMS bersama tim pemeliharaan untuk mencegah gangguan berulang.");
   }
   if (deficit > 0) {
-    findings.push(`Kekurangan ${deficit} penerbangan terhadap target minimum (${m.targetMinFlights}).`);
-    actions.push("Kami akan menelusuri dan mendokumentasikan penyebab kekurangan (Cuaca, Dock offline, Starlink, Maintenance, atau lainnya) serta menyesuaikan jadwal misi.");
+    findings.push(`Terdapat selisih ${deficit} penerbangan dari target minimum ${m.targetMinFlights} penerbangan.`);
+    actions.push("Kami akan menelusuri dan mendokumentasikan penyebab kekurangan berdasarkan verifikasi lapangan serta menyesuaikan jadwal misi berikutnya.");
   }
   if (m.batteryViolations > 0) {
-    findings.push(`Terjadi ${m.batteryViolations} penerbangan dengan baterai take-off di bawah 94% (IK Rev 03).`);
+    findings.push(`Tercatat ${m.batteryViolations} penerbangan dengan baterai take-off di bawah 94% (IK Rev 03).`);
     actions.push("Kami akan mengevaluasi jeda pengisian baterai antar slot dan menyesuaikan jadwal agar peluncuran dilakukan pada >= 94%.");
   }
   if (typeof m.maxWindMs === "number" && m.maxWindMs > 10) {
-    findings.push(`Kecepatan angin puncak ${m.maxWindMs} m/s melewati batas keselamatan 10 m/s.`);
-    actions.push("Kami akan meninjau ulang jam terbang harian di jendela angin tinggi serta memverifikasi prosedur RTH otomatis.");
+    findings.push(`Kecepatan angin puncak mencapai ${m.maxWindMs} m/s, melewati batas keselamatan 10 m/s.`);
+    actions.push("Kami akan meninjau ulang jam terbang harian di jendela angin tinggi serta memverifikasi catatan RTH otomatis.");
   }
   if (typeof m.maxBatteryCycles === "number" && m.maxBatteryCycles >= 340) {
     findings.push(`Siklus baterai tertinggi mencapai ${m.maxBatteryCycles}/400 cycle.`);
@@ -387,7 +387,7 @@ function buildRuleBased(m: MetricsInput) {
   }
   if (typeof m.maxFlightHours === "number" && m.maxFlightHours >= 420) {
     findings.push(`Jam terbang kumulatif mencapai ${m.maxFlightHours}/500 jam menuju servis Basic 6 bulan.`);
-    actions.push("Kami akan mengoordinasikan jadwal lockout bersama Maintenance Engineer untuk servis Basic.");
+    actions.push("Kami akan mengoordinasikan jadwal lockout bersama tim pemeliharaan untuk pelaksanaan servis Basic.");
   }
   if (Array.isArray(m.deviceAlerts) && m.deviceAlerts.length > 0) {
     findings.push(`Terdapat ${m.deviceAlerts.length} peringatan status perangkat (Dock/Relay tidak aktif).`);
@@ -399,14 +399,14 @@ function buildRuleBased(m: MetricsInput) {
   }
 
   const scopePrefix = m.scope === "overall"
-    ? "Summary Operasional Keseluruhan"
+    ? "operasional seluruh armada"
     : m.scope === "region"
-      ? `Region ${m.unitLabel}`
-      : m.unitLabel;
+      ? `operasional Region ${m.unitLabel}`
+      : `operasional ${m.unitLabel}`;
 
   const complianceNote = deficit === 0 && m.batteryViolations === 0
-    ? `${scopePrefix}: target minimum ${m.targetMinFlights} penerbangan terpenuhi tanpa pelanggaran baterai (skor rata-rata: ${m.avgScorePct ?? "-"}%).`
-    : `${scopePrefix}: perlu evaluasi dengan kekurangan ${deficit} misi, pelanggaran baterai ${m.batteryViolations} kali (skor rata-rata: ${m.avgScorePct ?? "-"}%).`;
+    ? `Secara keseluruhan, ${scopePrefix} memenuhi target minimum ${m.targetMinFlights} penerbangan tanpa pelanggaran baterai (skor rata-rata: ${m.avgScorePct ?? "-"}%).`
+    : `Secara keseluruhan, ${scopePrefix} masih memerlukan tindak lanjut pada selisih ${deficit} misi dan ${m.batteryViolations} catatan baterai di bawah 94% (skor rata-rata: ${m.avgScorePct ?? "-"}%).`;
 
   return {
     engine: "RULE_BASED_FALLBACK" as const,
@@ -419,18 +419,20 @@ function buildRuleBased(m: MetricsInput) {
 }
 
 async function callGemini(apiKey: string, m: MetricsInput) {
-  const prompt = `Anda adalah tim analis operasional DJI Dock 3 & Matrice 4TD di perkebunan sawit yang sedang menyusun laporan analisis dan rencana tindak lanjut tim sendiri.
-Tulis analisis dalam Bahasa Indonesia yang ringkas, faktual, teknis, tanpa karakter em dash, tanpa emoji, dan hanya berdasarkan data berikut (jangan mengarang angka baru):
+  const prompt = `Anda menulis isi laporan operasional resmi DJI Dock 3 & Matrice 4TD yang disusun langsung oleh tim kami untuk dilaporkan kepada Atasan / Manajemen.
+Tulis dalam Bahasa Indonesia yang formal, ringkas, faktual, teknis, tanpa karakter em dash, tanpa emoji, dan hanya berdasarkan data berikut (jangan mengarang angka baru):
 ${JSON.stringify(m)}
 Aturan sudut pandang WAJIB:
-- Gunakan sudut pandang orang pertama jamak ("Kami") sebagai pihak yang menganalisis dan akan mengeksekusi tindak lanjut (contoh: "Kami akan memeriksa...", "Kami akan mengevaluasi...", "Kami akan menyesuaikan...").
+- Tulis seolah-olah laporan ini ditulis sendiri oleh tim kami untuk dilaporkan ke Atasan, BUKAN laporan dari AI kepada operator.
+- Gunakan sudut pandang orang pertama jamak ("Kami") secara natural: "Pada periode ini kami mencatat...", "Kami akan memeriksa...", "Kami akan mengevaluasi...", "Secara keseluruhan...".
+- Jangan pernah menyebut kata "AI", "dashboard", "tab", "Input Harian Tim", "sistem kami menyarankan", atau menyapa "Anda".
 - Jangan menggunakan kalimat perintah atau nada mengoreksi pekerjaan orang lain.
-Fokus penting:
-1. Jelaskan pola masalah yang benar-benar terjadi dari missionIssues (misal alasan Batal/RTH/Suspend, rute mana yang terdampak, jam berapa, apakah berulang >= 2 kali).
-2. Jika ada deviceAlerts (Dock/Relay), analystNotes, maintenanceNotes, atau incidentCount, kaitkan secara relevan. Jangan membahas status drone mati saat berada di dalam dock karena itu perilaku normal.
-3. Tulis rencana tindak lanjut teknis yang konkret di action_items_json dengan awalan "Kami akan...".
+Fokus isi:
+1. Ringkas pencapaian dan kendala aktual dari missionIssues (alasan Batal/RTH/Suspend, rute terdampak, jam kejadian, dan apakah berulang >= 2 kali).
+2. Jika ada deviceAlerts (Dock/Relay), analystNotes, maintenanceNotes, atau incidentCount, sertakan secara relevan. Jangan membahas status drone mati saat berada di dalam dock karena itu perilaku normal.
+3. Tulis rencana tindak lanjut teknis kami di action_items_json dengan awalan "Kami akan...".
 Keluarkan JSON murni dengan kunci:
-{"what_happened":"string (ringkasan apa yang sudah terjadi beserta masalah utama)","key_findings_json":["string"],"action_items_json":["string (rencana tindak lanjut teknis kami)"],"compliance_note":"string"}`;
+{"what_happened":"string (paragraf laporan kepada Atasan tentang pelaksanaan dan kendala utama)","key_findings_json":["string"],"action_items_json":["string (rencana tindak lanjut kami)"],"compliance_note":"string (kesimpulan singkat dimulai dengan Secara keseluruhan,...)"}`;
 
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
@@ -452,9 +454,9 @@ Keluarkan JSON murni dengan kunci:
 }
 
 async function callOpenAI(apiKey: string, m: MetricsInput) {
-  const prompt = `Anda adalah tim analis operasional DJI Dock 3 & Matrice 4TD di perkebunan sawit.
-Tulis analisis dalam Bahasa Indonesia yang ringkas, faktual, teknis, tanpa karakter em dash, tanpa emoji, hanya berdasarkan data ini.
-Gunakan sudut pandang orang pertama jamak ("Kami") sebagai pihak yang menganalisis dan akan menindaklanjuti ("Kami akan..."), bukan kalimat perintah atau nada mengoreksi orang lain:
+  const prompt = `Anda menulis isi laporan operasional resmi DJI Dock 3 & Matrice 4TD yang disusun langsung oleh tim kami untuk dilaporkan kepada Atasan / Manajemen.
+Tulis dalam Bahasa Indonesia yang formal, ringkas, faktual, teknis, tanpa karakter em dash, tanpa emoji, hanya berdasarkan data ini.
+Gunakan sudut pandang orang pertama jamak ("Kami"), jangan menyebut "AI", "dashboard", "tab", atau "Anda", dan jangan menggunakan nada memerintah atau mengoreksi orang lain:
 ${JSON.stringify(m)}
 Keluarkan JSON murni: {"what_happened":"string","key_findings_json":["string"],"action_items_json":["string"],"compliance_note":"string"}`;
 
