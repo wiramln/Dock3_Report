@@ -686,7 +686,7 @@ function renderReports(docks, complianceMap, metrics, analysis) {
         const engineBadge = savedAi
           ? (savedAi.engine === "LLM_GEMINI" ? "Analisis AI (Gemini)" : savedAi.engine === "LLM_OPENAI" ? "Analisis AI (OpenAI)" : "Analisis Tersimpan (Rule-Based)")
           : "Analisis Otomatis (Rule-Based)";
-        const tsWib = savedAi?.generated_at ? ` | ${formatWibDateTime(savedAi.generated_at)}` : "";
+        const tsWib = savedAi?.generated_at ? ` | ${formatWib(savedAi.generated_at)}` : "";
         const stFindings = (stAnalysis?.key_findings_json || []).map((f) => `<li>${escapeHtml(f)}</li>`).join("");
         const stActions = (stAnalysis?.action_items_json || []).map((a) => `<li>${escapeHtml(a)}</li>`).join("");
         const stAiHtml = stAnalysis ? `

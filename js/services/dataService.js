@@ -36,20 +36,28 @@ export async function loadLiveDataset(periodStart, periodEnd) {
   const safeEnd = periodEnd && periodEnd >= effectiveStart ? periodEnd : effectiveStart;
   const [docksRes, missionsRes, detRes, inpRes, mntRes, incRes, auditRes, syncRes, regionHeadsRes, aiReportsRes] = await Promise.all([
     supabase.from("docks").select("*").neq("operational_status", "INACTIVE").order("site_code", { ascending: true }),
-    supabase.from("flight_missions").select("*").gte("mission_date", effectiveStart).lte("mission_date", safeEnd).order("mission_date", { ascending: false }),
-    supabase.from("ai_detections").select("*").gte("detected_at", `${effectiveStart}T00:00:00+07:00`).lte("detected_at", `${safeEnd}T23:59:59+07:00`).order("detected_at", { ascending: false }),
-    supabase.from("daily_analyst_inputs").select("*").gte("report_date", effectiveStart).lte("report_date", safeEnd),
+    supabase.from("flight_missions").select("*").gte("mission_date", effectiveStart).lte("mission_date", safeEnd).order("mission_date", { ascending: false }).limit(5000),
+    supabase.from("ai_detections").select("*").gte("detected_at", `${effectiveStart}T00:00:00+07:00`).lte("detected_at", `${safeEnd}T23:59:59+07:00`).order("detected_at", { ascending: false }).limit(5000),
+    supabase.from("daily_analyst_inputs").select("*").gte("report_date", effectiveStart).lte("report_date", safeEnd).limit(5000),
     supabase.from("maintenance_status_logs").select("*").gte("performed_at", `${effectiveStart}T00:00:00+07:00`).order("performed_at", { ascending: false }).limit(200),
     supabase.from("incidents_error_events").select("*").gte("occurred_at", `${effectiveStart}T00:00:00+07:00`).order("occurred_at", { ascending: false }).limit(200),
     supabase.from("audit_logs").select("*").order("created_at", { ascending: false }).limit(50),
     supabase.from("fh2_sync_runs").select("*").order("started_at", { ascending: false }).limit(30),
     supabase.from("region_heads").select("*").order("region", { ascending: true }),
-    supabase.from("ai_analysis_reports").select("*").order("generated_at", { ascending: false }).limit(30),
+    supabase.from("ai_analysis_reports").select("*").order("generated_at", { ascending: false }).limit(50),
   ]);
 
   if (docksRes.error) {
     throw new Error(`Tabel belum siap atau akses ditolak RLS (${docksRes.error.message}). Pastikan migrasi SQL sudah dijalankan.`);
   }
+  [
+    ["flight_missions", missionsRes.error],
+    ["ai_detections", detRes.error],
+    ["daily_analyst_inputs", inpRes.error],
+    ["ai_analysis_reports", aiReportsRes.error],
+  ].forEach(([tbl, err]) => {
+    if (err) console.warn(`[Dock3_Report] Query ${tbl} warning:`, err.message);
+  });
 
   return {
     docks: docksRes.data || [],
