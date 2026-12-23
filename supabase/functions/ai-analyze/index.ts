@@ -391,7 +391,7 @@ function buildRuleBased(m: MetricsInput) {
   }
   if (Array.isArray(m.deviceAlerts) && m.deviceAlerts.length > 0) {
     findings.push(`Terdapat ${m.deviceAlerts.length} peringatan status perangkat (Dock/Relay tidak aktif).`);
-    actions.push(`Kami akan menindaklanjuti perangkat tidak aktif: ${m.deviceAlerts.slice(0, 3).map((a) => `${a.site} (${a.device})`).join(", ")}.`);
+    actions.push(`Kami akan menindaklanjuti perangkat tidak aktif: ${m.deviceAlerts.slice(0, 5).map((a) => `${a.site} (${a.device})`).join(", ")}.`);
   }
   if (!findings.length) {
     findings.push("Seluruh indikator utama dan status perangkat berada dalam batas normal.");
@@ -467,7 +467,7 @@ Keluarkan JSON murni dengan kunci:
           if (diff !== 0) return diff;
           return b.localeCompare(a);
         });
-        models = Array.from(new Set(["gemini-3.5-flash-lite", ...available])).slice(0, 3);
+        models = Array.from(new Set(["gemini-3.5-flash-lite", ...available])).slice(0, 5);
       }
     }
   } catch {

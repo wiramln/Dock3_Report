@@ -242,7 +242,7 @@ async function buildDatabaseSnapshot(
     }
     const topIssues = Array.from(issueCounts.entries())
       .sort((a, b) => b[1] - a[1])
-      .slice(0, 3)
+      .slice(0, 5)
       .map(([reason, count]) => ({ reason, count }));
 
     return {
@@ -483,7 +483,7 @@ ${JSON.stringify(snap)}`;
             if (diff !== 0) return diff;
             return b.localeCompare(a);
           });
-          cachedGeminiModels = Array.from(new Set(["gemini-3.5-flash-lite", ...available])).slice(0, 3);
+          cachedGeminiModels = Array.from(new Set(["gemini-3.5-flash-lite", ...available])).slice(0, 5);
         }
       }
     } catch {
@@ -494,8 +494,14 @@ ${JSON.stringify(snap)}`;
     models = cachedGeminiModels;
   }
 
+  const errors: string[] = [];
   let lastErr = "";
-  for (const model of models) {
+  const attempts = models.flatMap((m) => [m, m]);
+  let prev = "";
+  for (const model of attempts) {
+    if (model === prev && !/HTTP (429|500|503)/.test(lastErr)) continue;
+    if (model === prev) await new Promise((r) => setTimeout(r, 900));
+    prev = model;
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 15000);
     let res: Response;
@@ -532,11 +538,12 @@ ${JSON.stringify(snap)}`;
       // keep raw snippet
     }
     lastErr = `Gemini ${model} HTTP ${res.status}: ${msg}`;
+    errors.push(`${model}:${res.status}`);
     if (res.status === 400 || res.status === 401 || res.status === 403) {
       break; // invalid key or permission error won't be fixed by switching model
     }
   }
-  return { engine: "", reply: "", error: lastErr || "Gemini tidak merespons." };
+  return { engine: "", reply: "", error: errors.length ? `Dicoba: ${Array.from(new Set(errors)).join(", ")}. Terakhir: ${lastErr}` : (lastErr || "Gemini tidak merespons.") };
 }
 
 async function callOpenAIChat(apiKey: string, question: string, history: ChatMessage[], snap: Record<string, unknown>) {
