@@ -12,6 +12,7 @@
     <link rel="stylesheet" href="./css/styles.css" />
   </head>
   <body>
+    <a href="#main-content" class="skip-link">Lewati ke konten utama</a>
     <div class="app-shell">
       <!-- Mobile Top Bar -->
       <header class="mobile-topbar no-print">
@@ -83,7 +84,11 @@
       </aside>
 
       <!-- Main Workspace -->
-      <main class="main-area">
+      <main id="main-content" class="main-area" tabindex="-1">
+        <div id="global-status-banner" class="global-status-banner hidden no-print" role="status" aria-live="polite">
+          <span id="global-status-text"></span>
+          <button id="btn-retry-live" type="button" class="btn btn-sm hidden">Coba Lagi</button>
+        </div>
         <header class="page-header no-print">
           <div class="page-header-top">
             <div>
@@ -368,6 +373,9 @@
                   <p class="panel-note">Data dari menu Device Maintenance FlightHub 2: jadwal maintenance, cycle baterai tiap drone, jam terbang, hari aktif Dock/Drone, dan status aktif Dock/Drone/Relay.</p>
                 </div>
               </div>
+              <div class="filter-toolbar-inline">
+                <input id="mnt-search" type="search" class="input" placeholder="Cari unit / station ID..." aria-label="Cari unit maintenance" />
+              </div>
               <div id="maintenance-forecast-list"></div>
             </article>
 
@@ -546,6 +554,9 @@
                 <h2>Insiden, Error Code DJI &amp; Pelacak CAPA</h2>
                 <p class="panel-note">Referensi resmi FlightHub 2 <code>error-codes.html</code> &amp; EventAPI <code>device_exit_return_home</code>.</p>
               </div>
+            </div>
+            <div class="filter-toolbar-inline">
+              <input id="incident-search" type="search" class="input" placeholder="Cari kode error / unit / ringkasan..." aria-label="Cari insiden atau kode error" />
             </div>
             <div class="table-wrap">
               <table class="data-table">

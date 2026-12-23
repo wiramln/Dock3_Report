@@ -48,6 +48,14 @@ import {
   exportRowsToCsv,
 } from "./services/reportEngine.js";
 import { renderFlightsBarChart, renderTelemetrySvg } from "./components/charts.js";
+import { escapeHtml, formatWib, showFeedback, formatChatMarkdown } from "./utils/format.js";
+import {
+  loadPersistedPrefs,
+  savePersistedPrefs,
+  loadChatHistory,
+  saveChatHistory,
+  clearChatHistory,
+} from "./state/store.js";
 
 const VIEW_META = {
   overview: { title: "Ringkasan & Evaluasi", sub: "Analisis operasional, kepatuhan min. 3 penerbangan/hari, dan status DJI Dock 3." },
@@ -68,7 +76,13 @@ const state = {
   reportTab: "daily-pkg",
   aiSummaryHorizon: "daily",
   emailRegion: "Region 1 THIP Sumatera",
+  dailyStatusFilter: "ALL",
+  dailySearchQuery: "",
+  mntSearchQuery: "",
+  incidentSearchQuery: "",
   liveMode: false,
+  liveLoading: false,
+  liveError: "",
   session: null,
   profile: null,
   docks: structuredClone(SAMPLE_DOCKS),
@@ -91,21 +105,36 @@ const state = {
   leafletMap: null,
 };
 
-function formatWib(isoValue) {
-  if (!isoValue) return "-";
-  const d = new Date(isoValue);
-  if (Number.isNaN(d.getTime())) return "-";
-  const parts = new Intl.DateTimeFormat("id-ID", {
-    timeZone: "Asia/Jakarta",
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).formatToParts(d);
-  const get = (t) => parts.find((p) => p.type === t)?.value || "";
-  return `${get("day")} ${get("month")} ${get("year")}, ${get("hour")}:${get("minute")} WIB`;
+function persistPrefs() {
+  savePersistedPrefs({
+    view: state.view,
+    horizon: state.horizon,
+    reportTab: state.reportTab,
+    date: state.date,
+    region: state.region,
+    dockId: state.dockId,
+  });
+}
+
+function setGlobalStatus(mode, message = "") {
+  const banner = document.getElementById("global-status-banner");
+  const textEl = document.getElementById("global-status-text");
+  const retryBtn = document.getElementById("btn-retry-live");
+  if (!banner || !textEl || !retryBtn) return;
+  banner.classList.remove("hidden", "is-loading", "is-error");
+  if (mode === "loading") {
+    banner.classList.add("is-loading");
+    textEl.textContent = message || "Memuat data terbaru dari Supabase...";
+    retryBtn.classList.add("hidden");
+  } else if (mode === "error") {
+    banner.classList.add("is-error");
+    textEl.textContent = message || "Gagal memuat data live dari Supabase. Menampilkan data terakhir/preview.";
+    retryBtn.classList.remove("hidden");
+  } else {
+    banner.classList.add("hidden");
+    textEl.textContent = "";
+    retryBtn.classList.add("hidden");
+  }
 }
 
 function getLatestSyncTimestamp() {
@@ -119,22 +148,6 @@ function getLatestSyncTimestamp() {
   }
   if (!candidates.length) return state.lastFetchedAt;
   return candidates.sort((a, b) => new Date(b).getTime() - new Date(a).getTime())[0];
-}
-
-function escapeHtml(val) {
-  return String(val ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
-function showFeedback(id, msg, isError = false) {
-  const el = document.getElementById(id);
-  if (!el) return;
-  el.textContent = msg;
-  el.classList.toggle("error", isError);
-  el.classList.remove("hidden");
 }
 
 function getFilteredDocks() {
@@ -541,7 +554,15 @@ function fillDeviceHealthForm() {
 
 function renderMaintenance(docks) {
   const fList = document.getElementById("maintenance-forecast-list");
-  fList.innerHTML = docks.map((d) => {
+  const mntQ = String(state.mntSearchQuery || "").trim().toLowerCase();
+  const visibleDocks = mntQ
+    ? docks.filter((d) =>
+      `${d.site_code || ""} ${d.station_id || ""} ${d.fh2_project_name || ""} ${d.pt_name || ""}`
+        .toLowerCase()
+        .includes(mntQ),
+    )
+    : docks;
+  fList.innerHTML = visibleDocks.map((d) => {
     const bPct = Math.min(100, Math.round(((d.current_battery_cycles || 0) / MAINTENANCE_LIMITS.batteryCycles) * 100));
     const hPct = Math.min(100, Math.round(((d.total_flight_hours || 0) / MAINTENANCE_LIMITS.basicHours) * 100));
     const bCls = (d.current_battery_cycles || 0) >= 380 ? "fill-err" : (d.current_battery_cycles || 0) >= 340 ? "fill-warn" : "";
@@ -581,7 +602,7 @@ function renderMaintenance(docks) {
         <div><strong>Status:</strong> Dock (${escapeHtml(d.dock_active_note || "-")}) | Drone (${escapeHtml(d.drone_active_note || "-")}) | Relay (${escapeHtml(d.relay_active_note || "-")})</div>
       </div>
     </div>`;
-  }).join("");
+  }).join("") || `<div class="empty-state">Tidak ada unit yang cocok dengan pencarian.</div>`;
 
   renderTelemetrySvg(document.getElementById("telemetry-chart"));
 
@@ -596,7 +617,18 @@ function renderMaintenance(docks) {
     </tr>
   `).join("") || `<tr><td colspan="5" class="empty-state">Belum ada log maintenance.</td></tr>`;
 
-  document.getElementById("incidents-tbody").innerHTML = state.incidents.map((inc) => {
+  const incQ = String(state.incidentSearchQuery || "").trim().toLowerCase();
+  const visibleIncidents = incQ
+    ? state.incidents.filter((inc) => {
+      const site = dockMap.get(inc.dock_id)?.site_code || "";
+      const dict = inc.dji_error_code ? DJI_ERROR_CODES[inc.dji_error_code] : null;
+      return `${site} ${inc.dji_error_code || ""} ${inc.severity || ""} ${inc.summary || ""} ${dict?.meaning || ""} ${inc.corrective_action || ""}`
+        .toLowerCase()
+        .includes(incQ);
+    })
+    : state.incidents;
+
+  document.getElementById("incidents-tbody").innerHTML = visibleIncidents.map((inc) => {
     const dict = inc.dji_error_code ? DJI_ERROR_CODES[inc.dji_error_code] : null;
     const sevCls = inc.severity === "CRITICAL" ? "text-err" : inc.severity === "HIGH" || inc.severity === "MEDIUM" ? "text-warn" : "";
     return `<tr>
@@ -608,7 +640,7 @@ function renderMaintenance(docks) {
       <td>${escapeHtml(inc.corrective_action || "-")}</td>
       <td style="font-size:12px;">${escapeHtml(inc.owner_name || "-")}<div class="text-muted tabular-nums">${escapeHtml(inc.due_date || "-")}</div></td>
     </tr>`;
-  }).join("") || `<tr><td colspan="7" class="empty-state">Belum ada insiden atau error code tercatat.</td></tr>`;
+  }).join("") || `<tr><td colspan="7" class="empty-state">${incQ ? "Tidak ada insiden atau kode error yang cocok." : "Belum ada insiden atau error code tercatat."}</td></tr>`;
 }
 
 function renderReports(docks, complianceMap, metrics, analysis) {
@@ -643,9 +675,33 @@ function renderReports(docks, complianceMap, metrics, analysis) {
 
     <div class="ai-box" id="report-daily-ai"></div>
 
+    <div class="filter-toolbar-inline no-print">
+      <select id="daily-status-filter" class="select" aria-label="Filter status misi harian">
+        <option value="ALL" ${state.dailyStatusFilter === "ALL" ? "selected" : ""}>Semua Status</option>
+        <option value="Selesai" ${state.dailyStatusFilter === "Selesai" ? "selected" : ""}>Selesai</option>
+        <option value="RTH" ${state.dailyStatusFilter === "RTH" ? "selected" : ""}>RTH</option>
+        <option value="Batal" ${state.dailyStatusFilter === "Batal" ? "selected" : ""}>Batal</option>
+        <option value="ACTIVE" ${state.dailyStatusFilter === "ACTIVE" ? "selected" : ""}>Terjadwal / Berjalan</option>
+      </select>
+      <input id="daily-search-input" type="search" class="input" value="${escapeHtml(state.dailySearchQuery)}" placeholder="Cari rute / keterangan..." aria-label="Cari rute atau keterangan misi" />
+    </div>
+
     ${(() => {
+      const dq = String(state.dailySearchQuery || "").trim().toLowerCase();
+      const filteredDailyMsns = dailyMsns.filter((m) => {
+        const disp = getMissionDisplayStatus(m);
+        if (state.dailyStatusFilter === "Selesai" && disp !== "Selesai") return false;
+        if (state.dailyStatusFilter === "RTH" && disp !== "RTH") return false;
+        if (state.dailyStatusFilter === "Batal" && disp !== "Batal") return false;
+        if (state.dailyStatusFilter === "ACTIVE" && !["Terjadwal", "Persiapan", "Berjalan", "Hold"].includes(disp)) return false;
+        if (dq) {
+          const hay = `${m.route_code || ""} ${buildMissionRemarkId(m)} ${FUNGSI_LABELS[m.fungsi] || m.fungsi || ""} ${disp}`.toLowerCase();
+          if (!hay.includes(dq)) return false;
+        }
+        return true;
+      });
       const grouped = new Map();
-      for (const m of dailyMsns) {
+      for (const m of filteredDailyMsns) {
         const dObj = state.docks.find((d) => d.id === m.dock_id);
         const stId = dObj?.station_id || dObj?.fh2_project_name || dObj?.site_code || "Tanpa Station ID";
         if (!grouped.has(stId)) grouped.set(stId, []);
@@ -656,7 +712,7 @@ function renderReports(docks, complianceMap, metrics, analysis) {
         return `<div class="table-wrap">
           <table class="kpn-table">
             <tbody>
-              <tr><td class="empty-state">Tidak ada log misi pada tanggal ${escapeHtml(state.date)}.</td></tr>
+              <tr><td class="empty-state">${dailyMsns.length ? "Tidak ada misi yang cocok dengan filter status/pencarian." : `Tidak ada log misi pada tanggal ${escapeHtml(state.date)}.`}</td></tr>
             </tbody>
           </table>
         </div>`;
@@ -1103,56 +1159,6 @@ function renderAdmin() {
   </table>`;
 }
 
-function formatChatMarkdown(rawText) {
-  const escaped = escapeHtml(String(rawText || ""));
-  const lines = escaped.split(/\r?\n/);
-  const out = [];
-  let inList = false;
-  let inTable = false;
-
-  const inlineFmt = (s) => s
-    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-    .replace(/`([^`]+)`/g, "<code>$1</code>");
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i].trim();
-    if (!line) {
-      if (inList) { out.push("</ul>"); inList = false; }
-      if (inTable) { out.push("</tbody></table>"); inTable = false; }
-      continue;
-    }
-    if (line.startsWith("|") && line.endsWith("|")) {
-      if (inList) { out.push("</ul>"); inList = false; }
-      const cells = line.slice(1, -1).split("|").map((c) => c.trim());
-      if (cells.every((c) => /^[-:]+$/.test(c))) continue;
-      if (!inTable) {
-        out.push("<table><thead><tr>" + cells.map((c) => `<th>${inlineFmt(c)}</th>`).join("") + "</tr></thead><tbody>");
-        inTable = true;
-      } else {
-        out.push("<tr>" + cells.map((c) => `<td>${inlineFmt(c)}</td>`).join("") + "</tr>");
-      }
-      continue;
-    }
-    if (inTable) { out.push("</tbody></table>"); inTable = false; }
-
-    if (/^[-*]\s+/.test(line)) {
-      if (!inList) { out.push("<ul>"); inList = true; }
-      out.push(`<li>${inlineFmt(line.replace(/^[-*]\s+/, ""))}</li>`);
-      continue;
-    }
-    if (inList) { out.push("</ul>"); inList = false; }
-
-    if (/^#{1,3}\s+/.test(line)) {
-      out.push(`<p><strong>${inlineFmt(line.replace(/^#{1,3}\s+/, ""))}</strong></p>`);
-    } else {
-      out.push(`<p>${inlineFmt(line)}</p>`);
-    }
-  }
-  if (inList) out.push("</ul>");
-  if (inTable) out.push("</tbody></table>");
-  return out.join("");
-}
-
 function buildLocalChatReply(question, docks) {
   const { end } = getPeriodRange();
   const periodData = getDataInPeriod(DATA_START_DATE, end);
@@ -1282,6 +1288,7 @@ async function handleChatSend(rawQuestion) {
         at: new Date().toISOString(),
       });
     }
+    saveChatHistory(state.chatMessages);
   } finally {
     state.chatBusy = false;
     if (sendBtn) { sendBtn.disabled = false; sendBtn.textContent = "Kirim"; }
@@ -1337,20 +1344,31 @@ function renderAll() {
 
   const docks = getFilteredDocks();
   const complianceMap = computeComplianceByDock(docks);
-  const metrics = buildMetricsPayload(docks, complianceMap);
-  const analysis = state.cachedAnalysis || buildRuleBasedAnalysis(metrics);
 
-  renderOverview(docks, complianceMap, metrics);
-  renderCompliance(docks, complianceMap);
-  renderMaintenance(docks);
-  fillDeviceHealthForm();
-  if (state.view === "chat") renderChat(docks);
-  if (state.view === "reports") renderReports(docks, complianceMap, metrics, analysis);
-  renderAdmin();
+  if (state.view === "overview") {
+    const metrics = buildMetricsPayload(docks, complianceMap);
+    renderOverview(docks, complianceMap, metrics);
+  } else if (state.view === "compliance") {
+    renderCompliance(docks, complianceMap);
+  } else if (state.view === "maintenance") {
+    renderMaintenance(docks);
+    fillDeviceHealthForm();
+  } else if (state.view === "chat") {
+    renderChat(docks);
+  } else if (state.view === "reports") {
+    const metrics = buildMetricsPayload(docks, complianceMap);
+    const analysis = state.cachedAnalysis || buildRuleBasedAnalysis(metrics);
+    renderReports(docks, complianceMap, metrics, analysis);
+  } else if (state.view === "admin") {
+    renderAdmin();
+  }
 }
 
 async function refreshLiveIfAuthed() {
   if (!isSupabaseReady()) return;
+  state.liveLoading = true;
+  state.liveError = "";
+  setGlobalStatus("loading", "Memuat data terbaru dari Supabase...");
   try {
     const { session, profile } = await getSessionAndProfile();
     state.session = session;
@@ -1383,8 +1401,13 @@ async function refreshLiveIfAuthed() {
       state.lastFetchedAt = new Date().toISOString();
       state.liveMode = true;
     }
-  } catch {
-    state.liveMode = false;
+    setGlobalStatus("hidden");
+  } catch (err) {
+    state.liveError = err?.message || "Koneksi Supabase bermasalah.";
+    setGlobalStatus("error", `Gagal memuat data live dari Supabase (${state.liveError}). Menampilkan data terakhir/preview.`);
+    if (!state.lastFetchedAt) state.liveMode = false;
+  } finally {
+    state.liveLoading = false;
   }
 }
 
@@ -1392,6 +1415,7 @@ function wireEvents() {
   document.querySelectorAll(".nav-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       state.view = btn.dataset.view;
+      persistPrefs();
       document.getElementById("sidebar").classList.remove("mobile-open");
       document.getElementById("btn-mobile-menu").setAttribute("aria-expanded", "false");
       renderAll();
@@ -1413,6 +1437,7 @@ function wireEvents() {
     btn.addEventListener("click", async () => {
       state.horizon = btn.dataset.horizon;
       state.cachedAnalysis = null;
+      persistPrefs();
       await refreshLiveIfAuthed();
       renderAll();
     });
@@ -1421,6 +1446,7 @@ function wireEvents() {
   document.getElementById("filter-date").addEventListener("change", async (e) => {
     state.date = e.target.value || state.date;
     state.cachedAnalysis = null;
+    persistPrefs();
     await refreshLiveIfAuthed();
     renderAll();
   });
@@ -1428,6 +1454,7 @@ function wireEvents() {
   document.getElementById("filter-region").addEventListener("change", (e) => {
     state.region = e.target.value;
     state.cachedAnalysis = null;
+    persistPrefs();
     populateSelects();
     renderAll();
   });
@@ -1435,14 +1462,56 @@ function wireEvents() {
   document.getElementById("filter-dock").addEventListener("change", (e) => {
     state.dockId = e.target.value;
     state.cachedAnalysis = null;
+    persistPrefs();
     renderAll();
   });
 
   document.querySelectorAll(".subtab[data-rtab]").forEach((btn) => {
     btn.addEventListener("click", () => {
       state.reportTab = btn.dataset.rtab;
+      persistPrefs();
       renderAll();
     });
+  });
+
+  // Global Retry button when Supabase live fetch fails
+  document.getElementById("btn-retry-live")?.addEventListener("click", async () => {
+    await refreshLiveIfAuthed();
+    populateSelects();
+    fillDockMetadataForm();
+    fillDeviceHealthForm();
+    renderAll();
+  });
+
+  // Quick search inputs for Maintenance & HMS
+  document.getElementById("mnt-search")?.addEventListener("input", (e) => {
+    state.mntSearchQuery = e.target.value || "";
+    renderMaintenance(getFilteredDocks());
+  });
+  document.getElementById("incident-search")?.addEventListener("input", (e) => {
+    state.incidentSearchQuery = e.target.value || "";
+    renderMaintenance(getFilteredDocks());
+  });
+
+  // Delegated listeners for Daily Report status filter & search
+  document.addEventListener("change", (e) => {
+    if (e.target && e.target.id === "daily-status-filter") {
+      state.dailyStatusFilter = e.target.value || "ALL";
+      renderAll();
+    }
+  });
+  document.addEventListener("input", (e) => {
+    if (e.target && e.target.id === "daily-search-input") {
+      const val = e.target.value || "";
+      const pos = e.target.selectionStart;
+      state.dailySearchQuery = val;
+      renderAll();
+      const restored = document.getElementById("daily-search-input");
+      if (restored) {
+        restored.focus();
+        if (typeof pos === "number") restored.setSelectionRange(pos, pos);
+      }
+    }
   });
 
   // Auto-classify SC / FP / Ad-Hoc while typing route code or mission ID.
@@ -1978,7 +2047,14 @@ function wireEvents() {
 
   // Auth modal
   const authModal = document.getElementById("auth-modal");
-  document.getElementById("btn-auth-toggle").addEventListener("click", async () => {
+  const authToggleBtn = document.getElementById("btn-auth-toggle");
+  const closeAuthModal = () => {
+    if (!authModal.classList.contains("hidden")) {
+      authModal.classList.add("hidden");
+      authToggleBtn?.focus();
+    }
+  };
+  authToggleBtn.addEventListener("click", async () => {
     if (state.session) {
       await signOut();
       state.session = null;
@@ -2000,10 +2076,16 @@ function wireEvents() {
       renderAll();
     } else {
       authModal.classList.remove("hidden");
+      document.getElementById("login-email")?.focus();
     }
   });
-  document.getElementById("btn-close-auth").addEventListener("click", () => authModal.classList.add("hidden"));
-  document.getElementById("btn-use-preview").addEventListener("click", () => authModal.classList.add("hidden"));
+  document.getElementById("btn-close-auth").addEventListener("click", closeAuthModal);
+  document.getElementById("btn-use-preview").addEventListener("click", closeAuthModal);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !authModal.classList.contains("hidden")) {
+      closeAuthModal();
+    }
+  });
 
   document.getElementById("form-login").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -2016,7 +2098,7 @@ function wireEvents() {
       populateSelects();
       fillDockMetadataForm();
       fillDeviceHealthForm();
-      authModal.classList.add("hidden");
+      closeAuthModal();
       renderAll();
     } catch (err) {
       showFeedback("login-feedback", `Gagal masuk: ${err.message}`, true);
@@ -2037,6 +2119,7 @@ function wireEvents() {
   });
   document.getElementById("btn-chat-clear")?.addEventListener("click", () => {
     state.chatMessages = [];
+    clearChatHistory();
     renderChat(getFilteredDocks());
   });
   document.querySelectorAll(".js-chat-prompt").forEach((btn) => {
@@ -2045,10 +2128,30 @@ function wireEvents() {
 }
 
 (async function bootstrap() {
+  const saved = loadPersistedPrefs();
+  if (saved.view) state.view = saved.view;
+  if (saved.horizon) state.horizon = saved.horizon;
+  if (saved.reportTab) state.reportTab = saved.reportTab;
+  if (saved.date && saved.date >= DATA_START_DATE) state.date = saved.date;
+  if (saved.region) state.region = saved.region;
+  if (saved.dockId) state.dockId = saved.dockId;
+  state.chatMessages = loadChatHistory();
+
+  const filterDateEl = document.getElementById("filter-date");
+  if (filterDateEl) filterDateEl.value = state.date;
+  const filterRegionEl = document.getElementById("filter-region");
+  if (filterRegionEl && state.region) filterRegionEl.value = state.region;
+
   populateSelects();
   wireEvents();
   await refreshLiveIfAuthed();
   populateSelects();
+  const filterDockEl = document.getElementById("filter-dock");
+  if (filterDockEl) {
+    const exists = Array.from(filterDockEl.options).some((o) => o.value === state.dockId);
+    if (!exists) state.dockId = "ALL";
+    filterDockEl.value = state.dockId;
+  }
   fillDockMetadataForm();
   fillDeviceHealthForm();
   renderAll();

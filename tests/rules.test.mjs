@@ -376,3 +376,62 @@ test("summarizeMissionIssues groups recurring Cancel reasons with routes, times,
   assert.ok(analysis.action_items_json.some((a) => a.toLowerCase().includes("ketinggian")));
 });
 
+test("format utils escape HTML/SVG and render safe chat markdown", async () => {
+  const { escapeHtml, escapeSvg, formatChatMarkdown } = await import("../js/utils/format.js");
+  assert.equal(escapeHtml(`<img src=x onerror="alert(1)">`), "&lt;img src=x onerror=&quot;alert(1)&quot;&gt;");
+  assert.equal(escapeSvg(`'test'`), "&#39;test&#39;");
+  const html = formatChatMarkdown("**Ringkasan**\n- <script>x</script>\n- `code`");
+  assert.ok(html.includes("<strong>Ringkasan</strong>"));
+  assert.ok(html.includes("&lt;script&gt;x&lt;/script&gt;"));
+  assert.ok(!html.includes("<script>"));
+  assert.ok(html.includes("<code>code</code>"));
+});
+
+test("state store handles missing localStorage safely and persists valid entries", async () => {
+  const {
+    loadPersistedPrefs,
+    savePersistedPrefs,
+    loadChatHistory,
+    saveChatHistory,
+    clearChatHistory,
+  } = await import("../js/state/store.js");
+
+  assert.deepEqual(loadPersistedPrefs(), {});
+  assert.deepEqual(loadChatHistory(), []);
+  assert.equal(savePersistedPrefs({ view: "reports" }), false);
+
+  const mem = new Map();
+  const mockStorage = {
+    getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+    setItem: (k, v) => mem.set(k, String(v)),
+    removeItem: (k) => mem.delete(k),
+  };
+
+  assert.equal(savePersistedPrefs({
+    view: "reports",
+    horizon: "monthly",
+    reportTab: "daily-pkg",
+    date: "2026-12-23",
+    region: "Region Kalbar A",
+    dockId: "d-1",
+  }, mockStorage), true);
+  const loaded = loadPersistedPrefs(mockStorage);
+  assert.equal(loaded.view, "reports");
+  assert.equal(loaded.horizon, "monthly");
+  assert.equal(loaded.date, "2026-12-23");
+
+  const msgs = Array.from({ length: 45 }, (_, i) => ({
+    role: i % 2 === 0 ? "user" : "assistant",
+    content: `msg-${i}`,
+    at: "2026-12-23T00:00:00Z",
+  }));
+  assert.equal(saveChatHistory(msgs, mockStorage), true);
+  const loadedChat = loadChatHistory(mockStorage);
+  assert.equal(loadedChat.length, 40);
+  assert.equal(loadedChat[0].content, "msg-5");
+
+  assert.equal(clearChatHistory(mockStorage), true);
+  assert.deepEqual(loadChatHistory(mockStorage), []);
+});
+
+
