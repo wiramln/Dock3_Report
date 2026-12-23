@@ -296,8 +296,21 @@ function buildMetricsPayload(docks, complianceMap, overrides = {}) {
   };
 }
 
+const UI_ICONS = {
+  target: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg>`,
+  award: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 12l2 2 4-4"/><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>`,
+  plane: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>`,
+  battery: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="7" width="18" height="10" rx="2"/><path d="M22 11v2"/><path d="M7 10v4"/></svg>`,
+  radar: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"/></svg>`,
+  server: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="4" width="20" height="6" rx="1"/><rect x="2" y="14" width="20" height="6" rx="1"/><path d="M6 7h.01M6 17h.01"/></svg>`,
+  spark: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3L12 3z"/></svg>`,
+  alert: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 9v4m0 4h.01"/><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/></svg>`,
+  check: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>`,
+};
+
 function renderAiBox(el, analysis) {
   if (!el || !analysis) return;
+  const isLlm = analysis.engine === "LLM_GEMINI" || analysis.engine === "LLM_OPENAI";
   const engineLabel =
     analysis.engine === "LLM_GEMINI" ? "Analisis AI (Gemini)" :
     analysis.engine === "LLM_OPENAI" ? "Analisis AI (OpenAI)" :
@@ -305,20 +318,22 @@ function renderAiBox(el, analysis) {
   const findings = (analysis.key_findings_json || []).map((f) => `<li>${escapeHtml(f)}</li>`).join("");
   const actions = (analysis.action_items_json || []).map((a) => `<li>${escapeHtml(a)}</li>`).join("");
   el.innerHTML = `
-    <div class="ai-box-meta">${engineLabel}</div>
+    <div class="ai-box-meta">
+      <span class="ai-engine-badge ${isLlm ? "" : "is-fallback"}">${UI_ICONS.spark}<span>${engineLabel}</span></span>
+    </div>
     <h3>Ringkasan Operasional &amp; Rencana Tindak Lanjut</h3>
     <p>${escapeHtml(analysis.what_happened)}</p>
     <div class="ai-cols">
-      <div>
-        <h4>Temuan Utama</h4>
+      <div class="ai-subcard is-findings">
+        <div class="ai-subcard-title">${UI_ICONS.alert}<span>Temuan Utama</span></div>
         <ul>${findings}</ul>
       </div>
-      <div>
-        <h4>Rencana Tindak Lanjut Kami</h4>
+      <div class="ai-subcard">
+        <div class="ai-subcard-title">${UI_ICONS.check}<span>Rencana Tindak Lanjut Kami</span></div>
         <ul>${actions}</ul>
       </div>
     </div>
-    <p class="legend-note" style="margin:10px 0 0;"><strong>Kesimpulan:</strong> ${escapeHtml(analysis.compliance_note)}</p>
+    <p class="legend-note" style="margin:12px 0 0;"><strong>Kesimpulan:</strong> ${escapeHtml(analysis.compliance_note)}</p>
   `;
 }
 
@@ -336,17 +351,21 @@ function renderOverallAiBox(el, contextPrefix) {
     || state.aiReports.find((r) => r.horizon === h && !r.dock_id)
     || null;
   const summary = saved || buildRuleBasedAnalysis(overallMetrics);
+  const isLlm = summary.engine === "LLM_GEMINI" || summary.engine === "LLM_OPENAI";
   const engineLabel =
     summary.engine === "LLM_GEMINI" ? "AI Gemini" :
     summary.engine === "LLM_OPENAI" ? "AI OpenAI" :
     "Rule-Based Fallback";
-  const genTime = summary.generated_at ? String(summary.generated_at).slice(0, 16).replace("T", " ") : "Siap di-generate";
+  const genTime = summary.generated_at ? formatWib(summary.generated_at) : "Siap di-generate";
   const findings = (summary.key_findings_json || []).map((f) => `<li>${escapeHtml(f)}</li>`).join("");
   const actions = (summary.action_items_json || []).map((a) => `<li>${escapeHtml(a)}</li>`).join("");
   el.innerHTML = `
     <div class="ai-header-bar">
       <div>
-        <div class="ai-box-meta" style="margin-bottom:2px;">Summary Operasional Keseluruhan (${escapeHtml(engineLabel)}) | ${escapeHtml(genTime)}</div>
+        <div class="ai-box-meta" style="margin-bottom:5px;">
+          <span class="ai-engine-badge ${isLlm ? "" : "is-fallback"}">${UI_ICONS.spark}<span>${escapeHtml(engineLabel)}</span></span>
+          <span class="text-muted tabular-nums" style="font-size:11px;font-weight:500;">${escapeHtml(genTime)}</span>
+        </div>
         <h3 style="margin:0;">Ringkasan ${escapeHtml(h === "daily" ? "Harian" : h === "weekly" ? "Mingguan" : "Bulanan")} Seluruh Armada</h3>
       </div>
       <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
@@ -355,21 +374,21 @@ function renderOverallAiBox(el, contextPrefix) {
           <button type="button" class="chip-btn js-overall-ai-tab" data-h="weekly" aria-pressed="${h === "weekly"}">Mingguan</button>
           <button type="button" class="chip-btn js-overall-ai-tab" data-h="monthly" aria-pressed="${h === "monthly"}">Bulanan</button>
         </div>
-        <button type="button" class="btn btn-accent btn-sm js-gen-overall-ai" data-prefix="${escapeHtml(contextPrefix)}">Generate / Regenerate AI</button>
+        <button type="button" class="btn btn-accent btn-sm js-gen-overall-ai" data-prefix="${escapeHtml(contextPrefix)}">${UI_ICONS.spark.replace('viewBox="0 0 24 24"', 'width="14" height="14" viewBox="0 0 24 24"')}<span>Generate / Regenerate AI</span></button>
       </div>
     </div>
     <p>${escapeHtml(summary.what_happened)}</p>
     <div class="ai-cols">
-      <div>
-        <h4>Temuan Utama &amp; Status Perangkat</h4>
+      <div class="ai-subcard is-findings">
+        <div class="ai-subcard-title">${UI_ICONS.alert}<span>Temuan Utama &amp; Status Perangkat</span></div>
         <ul>${findings}</ul>
       </div>
-      <div>
-        <h4>Rencana Tindak Lanjut Kami</h4>
+      <div class="ai-subcard">
+        <div class="ai-subcard-title">${UI_ICONS.check}<span>Rencana Tindak Lanjut Kami</span></div>
         <ul>${actions}</ul>
       </div>
     </div>
-    <p class="legend-note" style="margin:10px 0 0;"><strong>Catatan Keseluruhan:</strong> ${escapeHtml(summary.compliance_note)}</p>
+    <p class="legend-note" style="margin:12px 0 0;"><strong>Catatan Keseluruhan:</strong> ${escapeHtml(summary.compliance_note)}</p>
   `;
 }
 
@@ -430,20 +449,94 @@ function renderOverview(docks, complianceMap, metrics) {
   }
 
   const online = docks.filter((d) => d.operational_status === "ONLINE").length;
+  const targetPct = metrics.targetMinFlights > 0 ? Math.min(100, Math.round((metrics.effectiveFlown / metrics.targetMinFlights) * 100)) : 0;
+  const scorePct = Math.min(100, Math.max(0, Math.round(metrics.avgScorePct || 0)));
+  const flightTotal = metrics.fpFlown + metrics.scFlown + metrics.adhocFlown;
+  const doneRate = flightTotal > 0 ? Math.min(100, Math.round((metrics.doneCount / flightTotal) * 100)) : 0;
+  const onlinePct = docks.length > 0 ? Math.min(100, Math.round((online / docks.length) * 100)) : 0;
+  const battOk = metrics.batteryViolations === 0;
+
   const kpis = [
-    { label: "Target Min. (3/hari)", value: metrics.targetMinFlights, sub: `Memenuhi: ${metrics.effectiveFlown}` },
-    { label: "Skor Evaluasi", value: `${metrics.avgScorePct}%`, sub: `Rata-rata ${docks.length} unit` },
-    { label: "FP / SC / Ad-Hoc", value: `${metrics.fpFlown} / ${metrics.scFlown} / ${metrics.adhocFlown}`, sub: `Selesai: ${metrics.doneCount}, RTH: ${metrics.rthCount}${metrics.holdCount ? `, Proses/Jadwal: ${metrics.holdCount}` : ""}` },
-    { label: "Baterai <94%", value: metrics.batteryViolations, sub: metrics.batteryViolations ? "Pelanggaran" : "Aman" },
-    { label: "Deteksi AI", value: metrics.aiTotal, sub: `Api ${metrics.aiHotspot} | Keamanan ${metrics.aiSecurity}` },
-    { label: "Unit Online", value: `${online}/${docks.length}`, sub: devAlerts.length ? `${devAlerts.length} peringatan perangkat` : "Semua aktif" },
+    {
+      label: "Target Min. (3/hari)",
+      value: metrics.targetMinFlights,
+      sub: `Memenuhi: ${metrics.effectiveFlown} (${targetPct}%)`,
+      icon: UI_ICONS.target,
+      iconTone: targetPct >= 80 ? "tone-ok" : targetPct >= 50 ? "tone-warn" : "tone-err",
+      badge: targetPct >= 80 ? "Tercapai" : "Monitor",
+      badgeCls: targetPct >= 80 ? "pill-ok" : "pill-warn",
+      meterPct: targetPct,
+      meterTone: targetPct >= 80 ? "tone-ok" : targetPct >= 50 ? "tone-warn" : "tone-err",
+    },
+    {
+      label: "Skor Evaluasi",
+      value: `${metrics.avgScorePct}%`,
+      sub: `Rata-rata ${docks.length} unit`,
+      icon: UI_ICONS.award,
+      iconTone: scorePct >= 80 ? "tone-teal" : scorePct >= 60 ? "tone-warn" : "tone-err",
+      badge: scorePct >= 80 ? "Baik" : scorePct >= 60 ? "Cukup" : "Perhatian",
+      badgeCls: scorePct >= 80 ? "pill-teal" : scorePct >= 60 ? "pill-warn" : "pill-err",
+      meterPct: scorePct,
+      meterTone: scorePct >= 80 ? "" : scorePct >= 60 ? "tone-warn" : "tone-err",
+    },
+    {
+      label: "FP / SC / Ad-Hoc",
+      value: `${metrics.fpFlown}/${metrics.scFlown}/${metrics.adhocFlown}`,
+      sub: `Selesai ${metrics.doneCount}, RTH ${metrics.rthCount}${metrics.holdCount ? `, Proses ${metrics.holdCount}` : ""}`,
+      icon: UI_ICONS.plane,
+      iconTone: "",
+      badge: `${doneRate}% Sls`,
+      badgeCls: "pill-muted",
+      meterPct: doneRate,
+      meterTone: "tone-slate",
+    },
+    {
+      label: "Baterai <94%",
+      value: metrics.batteryViolations,
+      sub: battOk ? "Sesuai ambang aman" : "Perlu tindak lanjut",
+      icon: UI_ICONS.battery,
+      iconTone: battOk ? "tone-ok" : "tone-err",
+      badge: battOk ? "Aman" : "Pelanggaran",
+      badgeCls: battOk ? "pill-ok" : "pill-err",
+      meterPct: battOk ? 100 : Math.min(100, metrics.batteryViolations * 20),
+      meterTone: battOk ? "tone-ok" : "tone-err",
+    },
+    {
+      label: "Deteksi AI",
+      value: metrics.aiTotal,
+      sub: `Api ${metrics.aiHotspot} | Keamanan ${metrics.aiSecurity}`,
+      icon: UI_ICONS.radar,
+      iconTone: metrics.aiHotspot > 0 ? "tone-warn" : "tone-teal",
+      badge: metrics.aiHotspot > 0 ? `${metrics.aiHotspot} Api` : "Terkendali",
+      badgeCls: metrics.aiHotspot > 0 ? "pill-warn" : "pill-teal",
+      meterPct: metrics.aiTotal > 0 ? 100 : 0,
+      meterTone: metrics.aiHotspot > 0 ? "tone-warn" : "",
+    },
+    {
+      label: "Unit Online",
+      value: `${online}/${docks.length}`,
+      sub: devAlerts.length ? `${devAlerts.length} peringatan perangkat` : "Seluruh Dock & Relay aktif",
+      icon: UI_ICONS.server,
+      iconTone: devAlerts.length > 0 ? "tone-err" : "tone-ok",
+      badge: devAlerts.length > 0 ? "Peringatan" : "Normal",
+      badgeCls: devAlerts.length > 0 ? "pill-err" : "pill-ok",
+      meterPct: onlinePct,
+      meterTone: devAlerts.length > 0 ? "tone-err" : "tone-ok",
+    },
   ];
   document.getElementById("kpi-strip").innerHTML = kpis.map((k) => `
-    <div>
-      <div class="kpi-label">${escapeHtml(k.label)}</div>
-      <div class="kpi-value tabular-nums">${escapeHtml(k.value)}</div>
-      <div class="kpi-sub">${escapeHtml(k.sub)}</div>
-    </div>
+    <article class="kpi-card">
+      <div class="kpi-card-top">
+        <span class="kpi-icon ${k.iconTone}">${k.icon}</span>
+        <span class="status-pill ${k.badgeCls}">${escapeHtml(k.badge)}</span>
+      </div>
+      <div>
+        <div class="kpi-label">${escapeHtml(k.label)}</div>
+        <div class="kpi-value tabular-nums">${escapeHtml(k.value)}</div>
+        <div class="kpi-sub">${escapeHtml(k.sub)}</div>
+      </div>
+      <div class="kpi-meter" aria-hidden="true"><div class="kpi-meter-fill ${k.meterTone}" style="width:${k.meterPct}%"></div></div>
+    </article>
   `).join("");
 
   renderOverallAiBox(document.getElementById("overview-ai-box"), "overview");
@@ -463,33 +556,36 @@ function renderOverview(docks, complianceMap, metrics) {
     };
   });
   document.getElementById("chart-sub").textContent =
-    `Garis merah putus-putus menunjukkan batas minimum ${MIN_FLIGHTS_PER_DAY} penerbangan/hari (${minLine} untuk ${days} hari per unit).`;
+    `Garis merah putus-putus menunjukkan batas minimum ${MIN_FLIGHTS_PER_DAY} penerbangan/hari (${minLine} untuk ${days} hari per unit). Arahkan kursor atau tekan Tab pada batang untuk rincian.`;
   renderFlightsBarChart(document.getElementById("overview-chart"), series, minLine, `Min. ${minLine} (${MIN_FLIGHTS_PER_DAY}/hari)`);
 
   // Radar tindak lanjut
-  const alerts = [...devAlerts.map((a) => ({ title: `${a.site}: ${a.device} Tidak Aktif`, detail: a.note }))];
+  const alerts = [...devAlerts.map((a) => ({ title: `${a.site}: ${a.device} Tidak Aktif`, detail: a.note, sev: "sev-err" }))];
   for (const d of docks) {
     const c = complianceMap.get(d.id);
     if (c && c.batteryViolations > 0) {
-      alerts.push({ title: `${d.site_code}: Pelanggaran Baterai <94%`, detail: `${c.batteryViolations} penerbangan tercatat di bawah 94% pada ${state.date}.` });
+      alerts.push({ title: `${d.site_code}: Pelanggaran Baterai <94%`, detail: `${c.batteryViolations} penerbangan tercatat di bawah 94% pada ${state.date}.`, sev: "sev-err" });
     }
     if (c && c.deficitCount > 0) {
-      alerts.push({ title: `${d.site_code}: Kurang ${c.deficitCount} penerbangan`, detail: `Realisasi ${c.effectiveFlown} dari target ${c.targetTotal} (${c.ikStatus}).` });
+      alerts.push({ title: `${d.site_code}: Kurang ${c.deficitCount} penerbangan`, detail: `Realisasi ${c.effectiveFlown} dari target ${c.targetTotal} (${c.ikStatus}).`, sev: "sev-warn" });
     }
     if (d.current_battery_cycles >= 340) {
-      alerts.push({ title: `${d.site_code}: Baterai ${d.current_battery_cycles}/400 cycle`, detail: `${400 - d.current_battery_cycles} cycle tersisa menuju penggantian.` });
+      alerts.push({ title: `${d.site_code}: Baterai ${d.current_battery_cycles}/400 cycle`, detail: `${400 - d.current_battery_cycles} cycle tersisa menuju penggantian.`, sev: d.current_battery_cycles >= 380 ? "sev-err" : "sev-warn" });
     }
     if (d.total_flight_hours >= 420) {
-      alerts.push({ title: `${d.site_code}: Servis Basic ${d.total_flight_hours}/500 j`, detail: "Jadwalkan lockout dan inspeksi mekanik 6 bulan." });
+      alerts.push({ title: `${d.site_code}: Servis Basic ${d.total_flight_hours}/500 j`, detail: "Jadwalkan lockout dan inspeksi mekanik 6 bulan.", sev: d.total_flight_hours >= 480 ? "sev-err" : "sev-warn" });
     }
   }
   if (!alerts.length) {
-    alerts.push({ title: "Operasional Normal", detail: "Tidak ada unit dengan peringatan kritis pada filter saat ini." });
+    alerts.push({ title: "Operasional Normal", detail: "Tidak ada unit dengan peringatan kritis pada filter saat ini.", sev: "sev-ok" });
   }
   document.getElementById("radar-list").innerHTML = alerts.slice(0, 8).map((a) => `
-    <li>
-      <div style="font-size:13px;font-weight:600;">${escapeHtml(a.title)}</div>
-      <div class="text-muted" style="font-size:12px;">${escapeHtml(a.detail)}</div>
+    <li class="radar-item">
+      <span class="radar-dot ${a.sev || "sev-warn"}" aria-hidden="true"></span>
+      <div>
+        <div style="font-size:13px;font-weight:600;line-height:1.3;">${escapeHtml(a.title)}</div>
+        <div class="text-muted" style="font-size:12px;margin-top:2px;">${escapeHtml(a.detail)}</div>
+      </div>
     </li>
   `).join("");
 }
@@ -586,15 +682,21 @@ function renderMaintenance(docks) {
         ${getDeviceStatusPill(droneStatus, "Drone")}
         ${getDeviceStatusPill(relayStatus, "Relay")}
       </div>
-      <div class="asset-metrics-grid tabular-nums">
-        <div><div class="asset-metric-label">Jam Terbang Drone</div><div class="asset-metric-val">${d.total_flight_hours ?? 0} jam</div></div>
-        <div><div class="asset-metric-label">Cycle Baterai</div><div class="asset-metric-val">${d.current_battery_cycles ?? 0} / 400 cycle</div></div>
-        <div><div class="asset-metric-label">Hari Aktif Dock</div><div class="asset-metric-val">${dockDays !== null ? `${dockDays} hari` : "-"}</div></div>
-        <div><div class="asset-metric-label">Hari Aktif Drone</div><div class="asset-metric-val">${droneDays !== null ? `${droneDays} hari` : "-"}</div></div>
+      <div class="asset-metrics-grid">
+        <div class="asset-metric-box"><div class="asset-metric-label">Jam Terbang Drone</div><div class="asset-metric-val">${d.total_flight_hours ?? 0} jam</div></div>
+        <div class="asset-metric-box"><div class="asset-metric-label">Cycle Baterai</div><div class="asset-metric-val">${d.current_battery_cycles ?? 0} / 400</div></div>
+        <div class="asset-metric-box"><div class="asset-metric-label">Hari Aktif Dock</div><div class="asset-metric-val">${dockDays !== null ? `${dockDays} hari` : "-"}</div></div>
+        <div class="asset-metric-box"><div class="asset-metric-label">Hari Aktif Drone</div><div class="asset-metric-val">${droneDays !== null ? `${droneDays} hari` : "-"}</div></div>
       </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:6px;">
-        <div class="progress-track" title="Siklus baterai ${bPct}%"><div class="progress-fill ${bCls}" style="width:${bPct}%"></div></div>
-        <div class="progress-track" title="Jam terbang Basic ${hPct}%"><div class="progress-fill ${hCls}" style="width:${hPct}%"></div></div>
+      <div class="asset-progress-grid">
+        <div>
+          <div class="progress-meta"><span>Cycle Baterai</span><span class="tabular-nums">${bPct}%</span></div>
+          <div class="progress-track" title="Siklus baterai ${bPct}%"><div class="progress-fill ${bCls}" style="width:${bPct}%"></div></div>
+        </div>
+        <div>
+          <div class="progress-meta"><span>Jam Terbang Basic (500 j)</span><span class="tabular-nums">${hPct}%</span></div>
+          <div class="progress-track" title="Jam terbang Basic ${hPct}%"><div class="progress-fill ${hCls}" style="width:${hPct}%"></div></div>
+        </div>
       </div>
       <div class="asset-notes">
         <div><strong>Device Maint.:</strong> ${escapeHtml(d.device_maintenance_note || "-")}</div>
@@ -749,16 +851,26 @@ function renderReports(docks, complianceMap, metrics, analysis) {
         const tsWib = savedAi?.generated_at ? ` | ${formatWib(savedAi.generated_at)}` : "";
         const stFindings = (stAnalysis?.key_findings_json || []).map((f) => `<li>${escapeHtml(f)}</li>`).join("");
         const stActions = (stAnalysis?.action_items_json || []).map((a) => `<li>${escapeHtml(a)}</li>`).join("");
+        const isStLlm = savedAi && (savedAi.engine === "LLM_GEMINI" || savedAi.engine === "LLM_OPENAI");
         const stAiHtml = stAnalysis ? `
-          <div class="ai-box" style="margin-top:8px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
-              <div class="ai-box-meta" style="margin:0;">${escapeHtml(engineBadge)}${escapeHtml(tsWib)} | Station ID: ${escapeHtml(stId)}</div>
-              ${dObj ? `<button type="button" class="btn btn-sm js-gen-unit-ai" data-dock-id="${escapeHtml(dObj.id)}" data-station-id="${escapeHtml(stId)}">Generate / Regenerate AI</button>` : ""}
+          <div class="ai-box" style="margin-top:10px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+              <div class="ai-box-meta" style="margin:0;">
+                <span class="ai-engine-badge ${isStLlm ? "" : "is-fallback"}">${UI_ICONS.spark}<span>${escapeHtml(engineBadge)}</span></span>
+                <span class="text-muted tabular-nums" style="font-size:11px;font-weight:500;">${escapeHtml(stId)}${escapeHtml(tsWib)}</span>
+              </div>
+              ${dObj ? `<button type="button" class="btn btn-sm no-print js-gen-unit-ai" data-dock-id="${escapeHtml(dObj.id)}" data-station-id="${escapeHtml(stId)}">Generate / Regenerate AI</button>` : ""}
             </div>
-            <p style="margin:4px 0 8px;">${escapeHtml(stAnalysis.what_happened)}</p>
+            <p style="margin:4px 0 10px;">${escapeHtml(stAnalysis.what_happened)}</p>
             <div class="ai-cols">
-              <div><strong>Temuan Utama &amp; Pola Masalah</strong><ul>${stFindings}</ul></div>
-              <div><strong>Rencana Tindak Lanjut Kami</strong><ul>${stActions}</ul></div>
+              <div class="ai-subcard is-findings">
+                <div class="ai-subcard-title">${UI_ICONS.alert}<span>Temuan Utama &amp; Pola Masalah</span></div>
+                <ul>${stFindings}</ul>
+              </div>
+              <div class="ai-subcard">
+                <div class="ai-subcard-title">${UI_ICONS.check}<span>Rencana Tindak Lanjut Kami</span></div>
+                <ul>${stActions}</ul>
+              </div>
             </div>
           </div>` : "";
         return `
@@ -1228,22 +1340,35 @@ function renderChat(docks) {
   if (!box) return;
   if (!state.chatMessages.length) {
     box.innerHTML = `<div class="chat-msg assistant">
-      <div class="chat-msg-meta">Asisten Analis Data</div>
+      <div class="chat-msg-meta">
+        <span class="chat-avatar-badge">${UI_ICONS.spark}</span>
+        <span>Asisten Analis Data</span>
+        <span class="status-pill pill-teal">Siap</span>
+      </div>
       <div class="chat-msg-body"><p>Halo, saya siap membantu menganalisis data operasional <strong>DJI Dock 3</strong> dari database sejak <strong>${DATA_START_DATE}</strong>. Silakan pilih contoh pertanyaan di atas atau ketik pertanyaan Anda sendiri.</p></div>
     </div>`;
     return;
   }
   box.innerHTML = state.chatMessages.map((msg) => {
     const isUser = msg.role === "user";
-    const meta = isUser
-      ? `Anda | ${escapeHtml(formatWib(msg.at))}`
-      : `${msg.engine === "LLM_GEMINI" ? "Analisis AI (Gemini)" : msg.engine === "LLM_OPENAI" ? "Analisis AI (OpenAI)" : "Analisis Lokal"} | ${escapeHtml(formatWib(msg.at))}`;
-    return `<div class="chat-msg ${isUser ? "user" : "assistant"}">
-      <div class="chat-msg-meta">${meta}</div>
-      <div class="chat-msg-body">${isUser ? `<p>${escapeHtml(msg.content).replace(/\n/g, "<br/>")}</p>` : formatChatMarkdown(msg.content)}</div>
+    if (isUser) {
+      return `<div class="chat-msg user">
+        <div class="chat-msg-meta">Anda | ${escapeHtml(formatWib(msg.at))}</div>
+        <div class="chat-msg-body"><p>${escapeHtml(msg.content).replace(/\n/g, "<br/>")}</p></div>
+      </div>`;
+    }
+    const isLlm = msg.engine === "LLM_GEMINI" || msg.engine === "LLM_OPENAI";
+    const engineLabel = msg.engine === "LLM_GEMINI" ? "Gemini" : msg.engine === "LLM_OPENAI" ? "OpenAI" : "Analisis Lokal";
+    return `<div class="chat-msg assistant">
+      <div class="chat-msg-meta">
+        <span class="chat-avatar-badge">${UI_ICONS.spark}</span>
+        <span class="status-pill ${isLlm ? "pill-teal" : "pill-muted"}">${engineLabel}</span>
+        <span class="tabular-nums">${escapeHtml(formatWib(msg.at))}</span>
+      </div>
+      <div class="chat-msg-body">${formatChatMarkdown(msg.content)}</div>
     </div>`;
   }).join("") + (state.chatBusy
-    ? `<div class="chat-msg assistant"><div class="chat-msg-meta">Menganalisis database...</div><div class="chat-msg-body"><p>Mohon tunggu sebentar, kami sedang membaca dan menghitung data terkait.</p></div></div>`
+    ? `<div class="chat-msg assistant"><div class="chat-msg-meta"><span class="chat-avatar-badge">${UI_ICONS.spark}</span><span class="status-pill pill-teal">Menganalisis database...</span></div><div class="chat-msg-body"><p>Mohon tunggu sebentar, kami sedang membaca dan menghitung data terkait.</p></div></div>`
     : "");
   box.scrollTop = box.scrollHeight;
 }
@@ -1419,6 +1544,7 @@ function wireEvents() {
       document.getElementById("sidebar").classList.remove("mobile-open");
       document.getElementById("btn-mobile-menu").setAttribute("aria-expanded", "false");
       renderAll();
+      window.scrollTo({ top: 0 });
     });
   });
 

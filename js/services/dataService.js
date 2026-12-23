@@ -1,16 +1,25 @@
-import { supabase, getSupabaseConfig } from "../supabaseClient.js";
+import { getSupabaseClient, getSupabaseConfig } from "../supabaseClient.js";
 import { DATA_START_DATE, classifyMissionCode, buildRuleBasedAnalysis } from "../rules/ikRules.js";
 
 export function isSupabaseReady() {
-  return Boolean(supabase && getSupabaseConfig().isConfigured);
+  return Boolean(getSupabaseConfig().isConfigured);
+}
+
+async function requireSupabaseClient() {
+  const sb = await getSupabaseClient();
+  if (!sb) {
+    throw new Error("Koneksi ke layanan Supabase tidak terjangkau. Periksa jaringan internet Anda.");
+  }
+  return sb;
 }
 
 export async function getSessionAndProfile() {
-  if (!supabase) return { session: null, profile: null };
-  const { data: { session } } = await supabase.auth.getSession();
+  const sb = await getSupabaseClient();
+  if (!sb) return { session: null, profile: null };
+  const { data: { session } } = await sb.auth.getSession();
   if (!session?.user) return { session: null, profile: null };
 
-  const { data: profile } = await supabase
+  const { data: profile } = await sb
     .from("user_profiles")
     .select("*")
     .eq("id", session.user.id)
@@ -20,31 +29,33 @@ export async function getSessionAndProfile() {
 }
 
 export async function signInWithEmail(email, password) {
-  if (!supabase) throw new Error("Supabase belum terkonfigurasi di config.js.");
-  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+  const sb = await requireSupabaseClient();
+  const { data, error } = await sb.auth.signInWithPassword({ email, password });
   if (error) throw error;
   return data;
 }
 
 export async function signOut() {
-  if (!supabase) return;
-  await supabase.auth.signOut();
+  const sb = await getSupabaseClient();
+  if (!sb) return;
+  await sb.auth.signOut();
 }
 
 export async function loadLiveDataset(periodStart, periodEnd) {
+  const sb = await requireSupabaseClient();
   const effectiveStart = periodStart && periodStart > DATA_START_DATE ? periodStart : DATA_START_DATE;
   const safeEnd = periodEnd && periodEnd >= effectiveStart ? periodEnd : effectiveStart;
   const [docksRes, missionsRes, detRes, inpRes, mntRes, incRes, auditRes, syncRes, regionHeadsRes, aiReportsRes] = await Promise.all([
-    supabase.from("docks").select("*").neq("operational_status", "INACTIVE").order("site_code", { ascending: true }),
-    supabase.from("flight_missions").select("*").gte("mission_date", effectiveStart).lte("mission_date", safeEnd).order("mission_date", { ascending: false }).limit(5000),
-    supabase.from("ai_detections").select("*").gte("detected_at", `${effectiveStart}T00:00:00+07:00`).lte("detected_at", `${safeEnd}T23:59:59+07:00`).order("detected_at", { ascending: false }).limit(5000),
-    supabase.from("daily_analyst_inputs").select("*").gte("report_date", effectiveStart).lte("report_date", safeEnd).limit(5000),
-    supabase.from("maintenance_status_logs").select("*").gte("performed_at", `${effectiveStart}T00:00:00+07:00`).order("performed_at", { ascending: false }).limit(200),
-    supabase.from("incidents_error_events").select("*").gte("occurred_at", `${effectiveStart}T00:00:00+07:00`).order("occurred_at", { ascending: false }).limit(200),
-    supabase.from("audit_logs").select("*").order("created_at", { ascending: false }).limit(50),
-    supabase.from("fh2_sync_runs").select("*").order("started_at", { ascending: false }).limit(30),
-    supabase.from("region_heads").select("*").order("region", { ascending: true }),
-    supabase.from("ai_analysis_reports").select("*").order("generated_at", { ascending: false }).limit(50),
+    sb.from("docks").select("*").neq("operational_status", "INACTIVE").order("site_code", { ascending: true }),
+    sb.from("flight_missions").select("*").gte("mission_date", effectiveStart).lte("mission_date", safeEnd).order("mission_date", { ascending: false }).limit(5000),
+    sb.from("ai_detections").select("*").gte("detected_at", `${effectiveStart}T00:00:00+07:00`).lte("detected_at", `${safeEnd}T23:59:59+07:00`).order("detected_at", { ascending: false }).limit(5000),
+    sb.from("daily_analyst_inputs").select("*").gte("report_date", effectiveStart).lte("report_date", safeEnd).limit(5000),
+    sb.from("maintenance_status_logs").select("*").gte("performed_at", `${effectiveStart}T00:00:00+07:00`).order("performed_at", { ascending: false }).limit(200),
+    sb.from("incidents_error_events").select("*").gte("occurred_at", `${effectiveStart}T00:00:00+07:00`).order("occurred_at", { ascending: false }).limit(200),
+    sb.from("audit_logs").select("*").order("created_at", { ascending: false }).limit(50),
+    sb.from("fh2_sync_runs").select("*").order("started_at", { ascending: false }).limit(30),
+    sb.from("region_heads").select("*").order("region", { ascending: true }),
+    sb.from("ai_analysis_reports").select("*").order("generated_at", { ascending: false }).limit(50),
   ]);
 
   if (docksRes.error) {
@@ -74,14 +85,16 @@ export async function loadLiveDataset(periodStart, periodEnd) {
 }
 
 export async function upsertDailyInput(payload) {
-  const { error } = await supabase
+  const sb = await requireSupabaseClient();
+  const { error } = await sb
     .from("daily_analyst_inputs")
     .upsert(payload, { onConflict: "dock_id,report_date" });
   if (error) throw error;
 }
 
 export async function saveActivityNoteAndReason(dockId, reportDate, { activity_note, activity_reason }) {
-  const { error } = await supabase
+  const sb = await requireSupabaseClient();
+  const { error } = await sb
     .from("daily_analyst_inputs")
     .upsert(
       {
@@ -97,27 +110,31 @@ export async function saveActivityNoteAndReason(dockId, reportDate, { activity_n
 }
 
 export async function insertMission(payload) {
+  const sb = await requireSupabaseClient();
   const row = {
     ...payload,
     fungsi: payload.fungsi || classifyMissionCode(payload.route_code, payload.mission_id),
     source: "MANUAL_ANALIS",
   };
-  const { error } = await supabase.from("flight_missions").upsert(row, { onConflict: "mission_id" });
+  const { error } = await sb.from("flight_missions").upsert(row, { onConflict: "mission_id" });
   if (error) throw error;
 }
 
 export async function insertMaintenanceLog(payload) {
-  const { error } = await supabase.from("maintenance_status_logs").insert(payload);
+  const sb = await requireSupabaseClient();
+  const { error } = await sb.from("maintenance_status_logs").insert(payload);
   if (error) throw error;
 }
 
 export async function updateDockMetadata(dockId, patch) {
-  const { error } = await supabase.from("docks").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", dockId);
+  const sb = await requireSupabaseClient();
+  const { error } = await sb.from("docks").update({ ...patch, updated_at: new Date().toISOString() }).eq("id", dockId);
   if (error) throw error;
 }
 
 export async function upsertRegionHead(region, { head_name, head_email, cc_emails }) {
-  const { error } = await supabase
+  const sb = await requireSupabaseClient();
+  const { error } = await sb
     .from("region_heads")
     .upsert(
       {
@@ -133,8 +150,8 @@ export async function upsertRegionHead(region, { head_name, head_email, cc_email
 }
 
 export async function triggerFh2Sync() {
-  if (!supabase) throw new Error("Supabase belum siap.");
-  const { data, error } = await supabase.functions.invoke("fh2-sync", { method: "POST" });
+  const sb = await requireSupabaseClient();
+  const { data, error } = await sb.functions.invoke("fh2-sync", { method: "POST" });
   if (error) {
     let detail = error.message || "Unknown Edge Function error";
     const ctx = error.context;
@@ -160,8 +177,9 @@ export async function triggerFh2Sync() {
 }
 
 export async function saveAiAnalysisReport(payload) {
-  if (!supabase) return null;
-  const { data, error } = await supabase
+  const sb = await getSupabaseClient();
+  if (!sb) return null;
+  const { data, error } = await sb
     .from("ai_analysis_reports")
     .insert({
       horizon: payload.horizon,
@@ -186,17 +204,20 @@ export async function saveAiAnalysisReport(payload) {
  * falling back cleanly to deterministic rule-based Indonesian analysis.
  */
 export async function generateAiAnalysis(metrics, useLive) {
-  if (useLive && supabase) {
-    try {
-      const { data, error } = await supabase.functions.invoke("ai-analyze", {
-        method: "POST",
-        body: metrics,
-      });
-      if (!error && data?.analysis?.what_happened) {
-        return { ...data.analysis, generated_at: new Date().toISOString() };
+  if (useLive) {
+    const sb = await getSupabaseClient();
+    if (sb) {
+      try {
+        const { data, error } = await sb.functions.invoke("ai-analyze", {
+          method: "POST",
+          body: metrics,
+        });
+        if (!error && data?.analysis?.what_happened) {
+          return { ...data.analysis, generated_at: new Date().toISOString() };
+        }
+      } catch {
+        // Fallback below when Edge Function is not yet deployed or LLM secret is unset.
       }
-    } catch {
-      // Fallback below when Edge Function is not yet deployed or LLM secret is unset.
     }
   }
   return { ...buildRuleBasedAnalysis(metrics), generated_at: new Date().toISOString() };
@@ -207,9 +228,11 @@ export async function generateAiAnalysis(metrics, useLive) {
  * Returns null if Edge Function is unavailable so caller can provide a local data-grounded reply.
  */
 export async function sendAiChatMessage(payload, useLive) {
-  if (!useLive || !supabase) return null;
+  if (!useLive) return null;
+  const sb = await getSupabaseClient();
+  if (!sb) return null;
   try {
-    const { data, error } = await supabase.functions.invoke("ai-chat", {
+    const { data, error } = await sb.functions.invoke("ai-chat", {
       method: "POST",
       body: payload,
     });

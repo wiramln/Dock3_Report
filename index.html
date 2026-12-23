@@ -5,9 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="Dock3_Report: Sistem analisis kepatuhan, maintenance, telemetri, dan pelaporan resmi DJI Dock 3 KPN Plantation." />
     <title>Dock3_Report | Analyst Hub DJI Dock 3</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f766e'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-family='monospace' font-weight='700' font-size='14' fill='%23ffffff'%3ED3%3C/text%3E%3C/svg%3E" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
     <link rel="stylesheet" href="./css/styles.css" />
   </head>
@@ -143,9 +144,7 @@
         <section id="view-overview" class="section-stack">
           <div id="device-health-banner" class="alert-banner hidden"></div>
 
-          <div class="panel">
-            <div id="kpi-strip" class="kpi-strip"></div>
-          </div>
+          <div id="kpi-strip" class="kpi-grid" aria-label="Indikator performa utama"></div>
 
           <div id="overview-ai-box" class="ai-box"></div>
 
@@ -836,18 +835,18 @@
                 <h2>Asisten Analis Data DJI Dock 3</h2>
                 <p class="panel-note">Tanya bebas mengenai data di web dan database Supabase: tren harian/mingguan/bulanan, perbandingan unit/region, alasan Batal/RTH, ALT, jarak, deteksi AI, baterai, dan maintenance.</p>
               </div>
-              <div style="display:flex;gap:8px;align-items:center;">
-                <span id="chat-scope-badge" class="pill pill-neutral">Rentang: 2026-12-01 s.d. hari ini</span>
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                <span id="chat-scope-badge" class="status-pill pill-muted tabular-nums">Rentang: 2026-12-01 s.d. hari ini</span>
                 <button id="btn-chat-clear" type="button" class="btn btn-sm">Hapus Percakapan</button>
               </div>
             </div>
 
             <div class="chat-prompts" role="group" aria-label="Contoh pertanyaan cepat">
-              <button type="button" class="chip-btn js-chat-prompt" data-q="Analisis tren penerbangan dan tingkat penyelesaian misi sejak 1 Desember 2026.">Tren penerbangan sejak 1 Des</button>
-              <button type="button" class="chip-btn js-chat-prompt" data-q="Unit dan rute mana yang paling sering mengalami Batal atau RTH beserta penyebab utamanya?">Unit &amp; rute paling sering Batal/RTH</button>
-              <button type="button" class="chip-btn js-chat-prompt" data-q="Bandingkan performa setiap Region (jumlah misi, rasio selesai, RTH, Batal, dan deteksi AI).">Perbandingan per Region</button>
-              <button type="button" class="chip-btn js-chat-prompt" data-q="Unit mana yang siklus baterai atau jam terbangnya paling mendekati batas maintenance?">Unit mendekati batas maintenance</button>
-              <button type="button" class="chip-btn js-chat-prompt" data-q="Susun ringkasan eksekutif singkat dari sudut pandang kami untuk dilaporkan kepada Atasan.">Draft ringkasan ke Atasan</button>
+              <button type="button" class="chip-btn prompt-chip js-chat-prompt" data-q="Analisis tren penerbangan dan tingkat penyelesaian misi sejak 1 Desember 2026."><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M17 7h4v4"/></svg><span>Tren penerbangan sejak 1 Des</span></button>
+              <button type="button" class="chip-btn prompt-chip js-chat-prompt" data-q="Unit dan rute mana yang paling sering mengalami Batal atau RTH beserta penyebab utamanya?"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 9v4m0 4h.01"/><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/></svg><span>Unit &amp; rute paling sering Batal/RTH</span></button>
+              <button type="button" class="chip-btn prompt-chip js-chat-prompt" data-q="Bandingkan performa setiap Region (jumlah misi, rasio selesai, RTH, Batal, dan deteksi AI)."><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 3v18h18"/><rect x="7" y="10" width="3" height="7"/><rect x="12" y="6" width="3" height="11"/><rect x="17" y="13" width="3" height="4"/></svg><span>Perbandingan per Region</span></button>
+              <button type="button" class="chip-btn prompt-chip js-chat-prompt" data-q="Unit mana yang siklus baterai atau jam terbangnya paling mendekati batas maintenance?"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="7" width="18" height="10" rx="2"/><path d="M22 11v2"/><path d="M7 10v4m4-4v4"/></svg><span>Unit mendekati batas maintenance</span></button>
+              <button type="button" class="chip-btn prompt-chip js-chat-prompt" data-q="Susun ringkasan eksekutif singkat dari sudut pandang kami untuk dilaporkan kepada Atasan."><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg><span>Draft ringkasan ke Atasan</span></button>
             </div>
 
             <div id="chat-messages" class="chat-messages" aria-live="polite"></div>

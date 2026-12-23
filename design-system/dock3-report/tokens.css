@@ -1,0 +1,35 @@
+/* Design Tokens: Dock3_Report (Modern Executive Light) */
+/* Aligned with design-system/dock3-report/MASTER.md and DESIGN.md */
+
+:root {
+  --color-bg: #f8fafc;
+  --color-surface: #ffffff;
+  --color-surface-subtle: #f1f5f9;
+  --color-sidebar-bg: #0f172a;
+  --color-sidebar-surface: #1e293b;
+  --color-sidebar-accent: #14b8a6;
+  --color-border: #e2e8f0;
+  --color-border-strong: #cbd5e1;
+  --color-text: #0f172a;
+  --color-text-muted: #475569;
+  --color-primary: #0f172a;
+  --color-accent: #0f766e;
+  --color-accent-soft: #f0fdfa;
+  --color-ok: #047857;
+  --color-warn: #b45309;
+  --color-err: #b91c1c;
+  --color-print-crimson: #b91c1c;
+  --color-print-navy: #1e3a5f;
+  --font-heading: "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif;
+  --font-body: "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 12px;
+  --space-lg: 16px;
+  --space-xl: 20px;
+  --space-2xl: 24px;
+  --space-3xl: 28px;
+  --radius: 10px;
+  --radius-sm: 7px;
+}

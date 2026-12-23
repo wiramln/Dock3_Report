@@ -434,4 +434,35 @@ test("state store handles missing localStorage safely and persists valid entries
   assert.deepEqual(loadChatHistory(mockStorage), []);
 });
 
+test("dataService loads cleanly offline without static CDN import and falls back to rule-based analysis", async () => {
+  const { isSupabaseReady, generateAiAnalysis } = await import("../js/services/dataService.js");
+  assert.equal(isSupabaseReady(), false);
+  const res = await generateAiAnalysis({
+    horizon: "daily",
+    periodStart: "2026-12-23",
+    periodEnd: "2026-12-23",
+    unitLabel: "10 unit DJI Dock 3",
+    targetMinFlights: 30,
+    fpFlown: 5,
+    scFlown: 15,
+    adhocFlown: 0,
+    effectiveFlown: 20,
+    totalActive: 22,
+    doneCount: 20,
+    rthCount: 1,
+    holdCount: 0,
+    cancelCount: 1,
+    batteryViolations: 0,
+    aiTotal: 2,
+    aiHotspot: 0,
+    aiSecurity: 2,
+    confirmedTotal: 0,
+    avgScorePct: 80,
+  }, false);
+  assert.equal(res.engine, "RULE_BASED_FALLBACK");
+  assert.ok(res.what_happened);
+  assert.ok(res.generated_at);
+});
+
+
 
