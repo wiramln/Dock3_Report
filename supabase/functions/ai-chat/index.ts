@@ -8,6 +8,8 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { CORS_HEADERS, jsonResponse } from "../_shared/fh2.ts";
 
+let cachedGeminiModels: string[] | null = null;
+
 interface ChatMessage {
   role: "user" | "assistant";
   content: string;
@@ -102,6 +104,7 @@ function getMissionReason(m: Record<string, unknown>): string {
 function isPendingStatus(m: Record<string, unknown>): boolean {
   if (String(m.status || "") !== "Hold") return false;
   const raw = (m.raw_payload as Record<string, unknown> | null)?.status;
+  if (raw === undefined || raw === null) return true;
   if (typeof raw === "string" && Number.isNaN(Number(raw))) {
     return ["waiting", "queue_for_takeoff", "preparing", "executing"].includes(raw.trim().toLowerCase());
   }
@@ -142,26 +145,26 @@ async function buildDatabaseSnapshot(
   const [msnsRes, detsRes, inpsRes, mntsRes, incsRes, syncRes] = await Promise.all([
     supabase
       .from("flight_missions")
-      .select("dock_id, mission_date, start_time, end_time, route_code, fungsi, status, duration_min, distance_km, altitude_m, takeoff_battery_pct, landing_battery_pct, max_wind_ms, remarks, raw_payload")
+      .select("dock_id, mission_date, start_time, end_time, route_code, fungsi, status, duration_min, distance_km, altitude_m, takeoff_battery_pct, landing_battery_pct, max_wind_ms, remarks")
       .in("dock_id", dockIds)
       .gte("mission_date", periodStart)
       .lte("mission_date", periodEnd)
       .order("mission_date", { ascending: true })
-      .limit(4000),
+      .limit(2000),
     supabase
       .from("ai_detections")
       .select("dock_id, object_type, max_temp_c, detected_at, field_verified_status")
       .in("dock_id", dockIds)
       .gte("detected_at", `${periodStart}T00:00:00+07:00`)
       .lte("detected_at", `${periodEnd}T23:59:59+07:00`)
-      .limit(2000),
+      .limit(1000),
     supabase
       .from("daily_analyst_inputs")
       .select("dock_id, report_date, fdr_level, activity_note, activity_reason, non_compliance_reason_category, non_compliance_reason_detail, confirmed_fire_count, confirmed_vehicle_count, confirmed_boat_count, confirmed_human_count")
       .in("dock_id", dockIds)
       .gte("report_date", periodStart)
       .lte("report_date", periodEnd)
-      .limit(2000),
+      .limit(500),
     supabase
       .from("maintenance_status_logs")
       .select("dock_id, tier, status, summary, performed_at")
@@ -440,55 +443,73 @@ ${JSON.stringify(snap)}`;
     { role: "user", parts: [{ text: question }] },
   ];
 
-  let models: string[] = ["gemini-2.5-flash", "gemini-2.0-flash"];
-  try {
-    const listRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
-    if (listRes.ok) {
-      const listData = await listRes.json();
-      const available = (Array.isArray(listData?.models) ? listData.models : [])
-        .filter((m: Record<string, unknown>) =>
-          Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes("generateContent"),
-        )
-        .map((m: Record<string, unknown>) => String(m.name ?? "").replace(/^models\//, ""))
-        .filter((name: string) =>
-          /^gemini-/i.test(name) &&
-          !/embedding|imagen|veo|tts|audio|live|aqa|robotics|computer-use|image/i.test(name),
-        );
-      if (available.length > 0) {
-        // Prefer latest stable flash models first, then any other available gemini model.
-        available.sort((a: string, b: string) => {
-          const score = (n: string) => {
-            if (/flash/i.test(n) && !/lite|preview|exp/i.test(n)) return 0;
-            if (/flash/i.test(n) && !/exp/i.test(n)) return 1;
-            if (/flash/i.test(n)) return 2;
-            if (/pro/i.test(n) && !/preview|exp/i.test(n)) return 3;
-            return 4;
-          };
-          const diff = score(a) - score(b);
-          if (diff !== 0) return diff;
-          return b.localeCompare(a);
-        });
-        models = available.slice(0, 4);
+  let models: string[] = ["gemini-2.5-flash", "gemini-flash-latest"];
+  if (!cachedGeminiModels) {
+    try {
+      const listCtrl = new AbortController();
+      const listTimer = setTimeout(() => listCtrl.abort(), 5000);
+      const listRes = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}&pageSize=50`,
+        { signal: listCtrl.signal },
+      );
+      clearTimeout(listTimer);
+      if (listRes.ok) {
+        const listData = await listRes.json();
+        const available = (Array.isArray(listData?.models) ? listData.models : [])
+          .filter((m: Record<string, unknown>) =>
+            Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes("generateContent"),
+          )
+          .map((m: Record<string, unknown>) => String(m.name ?? "").replace(/^models\//, ""))
+          .filter((name: string) =>
+            /^gemini-/i.test(name) &&
+            !/embedding|imagen|veo|tts|audio|live|aqa|robotics|computer-use|image/i.test(name),
+          );
+        if (available.length > 0) {
+          available.sort((a: string, b: string) => {
+            const score = (n: string) => {
+              if (/flash/i.test(n) && !/lite|preview|exp/i.test(n)) return 0;
+              if (/flash/i.test(n) && !/exp/i.test(n)) return 1;
+              if (/flash/i.test(n)) return 2;
+              if (/pro/i.test(n) && !/preview|exp/i.test(n)) return 3;
+              return 4;
+            };
+            const diff = score(a) - score(b);
+            if (diff !== 0) return diff;
+            return b.localeCompare(a);
+          });
+          cachedGeminiModels = available.slice(0, 2);
+        }
       }
+    } catch {
+      // Keep default fallback list if ListModels fails or times out.
     }
-  } catch {
-    // Keep default fallback list if ListModels fails.
+  }
+  if (cachedGeminiModels && cachedGeminiModels.length > 0) {
+    models = cachedGeminiModels;
   }
 
   let lastErr = "";
   for (const model of models) {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemInstruction }] },
-          contents,
-          generationConfig: { temperature: 0.25, maxOutputTokens: 1600 },
-        }),
-      },
-    );
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 15000);
+    let res: Response;
+    try {
+      res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: ctrl.signal,
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemInstruction }] },
+            contents,
+            generationConfig: { temperature: 0.25, maxOutputTokens: 1200 },
+          }),
+        },
+      );
+    } finally {
+      clearTimeout(timer);
+    }
     if (res.ok) {
       const data = await res.json();
       const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text;
