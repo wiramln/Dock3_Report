@@ -440,7 +440,41 @@ ${JSON.stringify(snap)}`;
     { role: "user", parts: [{ text: question }] },
   ];
 
-  const models = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"];
+  let models: string[] = ["gemini-2.5-flash", "gemini-2.0-flash"];
+  try {
+    const listRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
+    if (listRes.ok) {
+      const listData = await listRes.json();
+      const available = (Array.isArray(listData?.models) ? listData.models : [])
+        .filter((m: Record<string, unknown>) =>
+          Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes("generateContent"),
+        )
+        .map((m: Record<string, unknown>) => String(m.name ?? "").replace(/^models\//, ""))
+        .filter((name: string) =>
+          /^gemini-/i.test(name) &&
+          !/embedding|imagen|veo|tts|audio|live|aqa|robotics|computer-use|image/i.test(name),
+        );
+      if (available.length > 0) {
+        // Prefer latest stable flash models first, then any other available gemini model.
+        available.sort((a: string, b: string) => {
+          const score = (n: string) => {
+            if (/flash/i.test(n) && !/lite|preview|exp/i.test(n)) return 0;
+            if (/flash/i.test(n) && !/exp/i.test(n)) return 1;
+            if (/flash/i.test(n)) return 2;
+            if (/pro/i.test(n) && !/preview|exp/i.test(n)) return 3;
+            return 4;
+          };
+          const diff = score(a) - score(b);
+          if (diff !== 0) return diff;
+          return b.localeCompare(a);
+        });
+        models = available.slice(0, 4);
+      }
+    }
+  } catch {
+    // Keep default fallback list if ListModels fails.
+  }
+
   let lastErr = "";
   for (const model of models) {
     const res = await fetch(
