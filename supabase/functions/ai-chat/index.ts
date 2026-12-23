@@ -462,22 +462,27 @@ ${JSON.stringify(snap)}`;
           .map((m: Record<string, unknown>) => String(m.name ?? "").replace(/^models\//, ""))
           .filter((name: string) =>
             /^gemini-/i.test(name) &&
-            !/embedding|imagen|veo|tts|audio|live|aqa|robotics|computer-use|image/i.test(name),
+            !/embedding|imagen|veo|tts|audio|live|aqa|robotics|computer-use|image|omni|nano|gemma|deep-research/i.test(name),
           );
         if (available.length > 0) {
           available.sort((a: string, b: string) => {
             const score = (n: string) => {
-              if (/flash/i.test(n) && !/lite|preview|exp/i.test(n)) return 0;
-              if (/flash/i.test(n) && !/exp/i.test(n)) return 1;
-              if (/flash/i.test(n)) return 2;
-              if (/pro/i.test(n) && !/preview|exp/i.test(n)) return 3;
-              return 4;
+              if (n === "gemini-2.5-flash") return 0;
+              if (n === "gemini-flash-latest") return 1;
+              if (n === "gemini-2.0-flash") return 2;
+              if (n === "gemini-2.5-flash-lite") return 3;
+              if (n === "gemini-2.0-flash-lite") return 4;
+              if (/^gemini-[0-9.]+-flash$/i.test(n)) return 5;
+              if (/flash/i.test(n) && !/lite|preview|exp/i.test(n)) return 6;
+              if (/flash/i.test(n) && !/exp/i.test(n)) return 7;
+              if (/pro/i.test(n) && !/preview|exp/i.test(n)) return 8;
+              return 9;
             };
             const diff = score(a) - score(b);
             if (diff !== 0) return diff;
             return b.localeCompare(a);
           });
-          cachedGeminiModels = available.slice(0, 2);
+          cachedGeminiModels = available.slice(0, 3);
         }
       }
     } catch {
