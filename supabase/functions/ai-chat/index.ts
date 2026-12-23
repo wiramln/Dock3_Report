@@ -440,22 +440,42 @@ ${JSON.stringify(snap)}`;
     { role: "user", parts: [{ text: question }] },
   ];
 
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemInstruction }] },
-        contents,
-        generationConfig: { temperature: 0.25, maxOutputTokens: 1600 },
-      }),
-    },
-  );
-  if (!res.ok) return null;
-  const data = await res.json();
-  const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-  return txt ? { engine: "LLM_GEMINI", reply: String(txt).replaceAll("—", "-") } : null;
+  const models = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"];
+  let lastErr = "";
+  for (const model of models) {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemInstruction }] },
+          contents,
+          generationConfig: { temperature: 0.25, maxOutputTokens: 1600 },
+        }),
+      },
+    );
+    if (res.ok) {
+      const data = await res.json();
+      const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (txt) return { engine: "LLM_GEMINI", reply: String(txt).replaceAll("—", "-"), error: "" };
+      lastErr = `Gemini (${model}) mengembalikan respons kosong.`;
+      continue;
+    }
+    const errTxt = await res.text();
+    let msg = errTxt.slice(0, 180);
+    try {
+      const parsed = JSON.parse(errTxt);
+      msg = parsed?.error?.message || msg;
+    } catch {
+      // keep raw snippet
+    }
+    lastErr = `Gemini ${model} HTTP ${res.status}: ${msg}`;
+    if (res.status === 400 || res.status === 401 || res.status === 403) {
+      break; // invalid key or permission error won't be fixed by switching model
+    }
+  }
+  return { engine: "", reply: "", error: lastErr || "Gemini tidak merespons." };
 }
 
 async function callOpenAIChat(apiKey: string, question: string, history: ChatMessage[], snap: Record<string, unknown>) {
@@ -480,10 +500,15 @@ ${JSON.stringify(snap)}`;
       messages,
     }),
   });
-  if (!res.ok) return null;
+  if (!res.ok) {
+    const errTxt = await res.text();
+    return { engine: "", reply: "", error: `OpenAI HTTP ${res.status}: ${errTxt.slice(0, 160)}` };
+  }
   const data = await res.json();
   const txt = data?.choices?.[0]?.message?.content;
-  return txt ? { engine: "LLM_OPENAI", reply: String(txt).replaceAll("—", "-") } : null;
+  return txt
+    ? { engine: "LLM_OPENAI", reply: String(txt).replaceAll("—", "-"), error: "" }
+    : { engine: "", reply: "", error: "OpenAI mengembalikan respons kosong." };
 }
 
 Deno.serve(async (req) => {
@@ -513,17 +538,29 @@ Deno.serve(async (req) => {
   const geminiKey = Deno.env.get("GEMINI_API_KEY") ?? "";
   const openaiKey = Deno.env.get("OPENAI_API_KEY") ?? "";
   let out: { engine: string; reply: string } | null = null;
+  let llmError = "";
   try {
-    if (geminiKey) out = await callGeminiChat(geminiKey, question, history, snap);
-    else if (openaiKey) out = await callOpenAIChat(openaiKey, question, history, snap);
-  } catch {
+    if (geminiKey) {
+      const g = await callGeminiChat(geminiKey, question, history, snap);
+      if (g.reply) out = { engine: g.engine, reply: g.reply };
+      else llmError = g.error;
+    } else if (openaiKey) {
+      const o = await callOpenAIChat(openaiKey, question, history, snap);
+      if (o.reply) out = { engine: o.engine, reply: o.reply };
+      else llmError = o.error;
+    } else {
+      llmError = "GEMINI_API_KEY / OPENAI_API_KEY belum diset di Supabase secrets.";
+    }
+  } catch (err) {
+    llmError = err instanceof Error ? err.message : String(err);
     out = null;
   }
 
   if (!out) {
+    const baseReply = buildFallbackAnswer(question, snap);
     out = {
       engine: "LOCAL_ANALYTICS",
-      reply: buildFallbackAnswer(question, snap),
+      reply: llmError ? `${baseReply}\n*(Detail error LLM: ${llmError})*` : baseReply,
     };
   }
 
@@ -531,6 +568,7 @@ Deno.serve(async (req) => {
     ok: true,
     engine: out.engine,
     reply: out.reply,
+    llm_error: llmError || null,
     period: snap.periode,
     generated_at: new Date().toISOString(),
   });
