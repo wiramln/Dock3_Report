@@ -57,6 +57,10 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
               <span class="nav-label">Maintenance &amp; HMS</span>
             </button>
+            <button type="button" class="nav-btn" data-view="chat">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+              <span class="nav-label">Asisten Data AI</span>
+            </button>
           </div>
 
           <div class="sidebar-group">
@@ -810,6 +814,37 @@
             <div id="audit-container" class="empty-state">
               Pada Mode Preview, perubahan dicatat sementara di sesi browser. Aktifkan login Supabase setelah menjalankan migrasi SQL untuk audit permanen di tabel <code>audit_logs</code>.
             </div>
+          </article>
+        </section>
+
+        <!-- VIEW 7: Asisten Data AI -->
+        <section id="view-chat" class="section-stack hidden no-print" aria-label="Asisten Data AI">
+          <article class="panel chat-panel">
+            <div class="panel-head">
+              <div>
+                <h2>Asisten Analis Data DJI Dock 3</h2>
+                <p class="panel-note">Tanya bebas mengenai data di web dan database Supabase: tren harian/mingguan/bulanan, perbandingan unit/region, alasan Batal/RTH, ALT, jarak, deteksi AI, baterai, dan maintenance.</p>
+              </div>
+              <div style="display:flex;gap:8px;align-items:center;">
+                <span id="chat-scope-badge" class="pill pill-neutral">Rentang: 2026-12-01 s.d. hari ini</span>
+                <button id="btn-chat-clear" type="button" class="btn btn-sm">Hapus Percakapan</button>
+              </div>
+            </div>
+
+            <div class="chat-prompts" role="group" aria-label="Contoh pertanyaan cepat">
+              <button type="button" class="chip-btn js-chat-prompt" data-q="Analisis tren penerbangan dan tingkat penyelesaian misi sejak 1 Desember 2026.">Tren penerbangan sejak 1 Des</button>
+              <button type="button" class="chip-btn js-chat-prompt" data-q="Unit dan rute mana yang paling sering mengalami Batal atau RTH beserta penyebab utamanya?">Unit &amp; rute paling sering Batal/RTH</button>
+              <button type="button" class="chip-btn js-chat-prompt" data-q="Bandingkan performa setiap Region (jumlah misi, rasio selesai, RTH, Batal, dan deteksi AI).">Perbandingan per Region</button>
+              <button type="button" class="chip-btn js-chat-prompt" data-q="Unit mana yang siklus baterai atau jam terbangnya paling mendekati batas maintenance?">Unit mendekati batas maintenance</button>
+              <button type="button" class="chip-btn js-chat-prompt" data-q="Susun ringkasan eksekutif singkat dari sudut pandang kami untuk dilaporkan kepada Atasan.">Draft ringkasan ke Atasan</button>
+            </div>
+
+            <div id="chat-messages" class="chat-messages" aria-live="polite"></div>
+
+            <form id="form-chat" class="chat-composer">
+              <textarea id="chat-input" class="textarea chat-input" rows="2" placeholder="Tulis pertanyaan Anda tentang data atau tren DJI Dock 3... (Enter untuk kirim, Shift+Enter untuk baris baru)" required></textarea>
+              <button id="btn-chat-send" type="submit" class="btn btn-primary">Kirim</button>
+            </form>
           </article>
         </section>
       </main>

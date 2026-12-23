@@ -201,3 +201,23 @@ export async function generateAiAnalysis(metrics, useLive) {
   }
   return { ...buildRuleBasedAnalysis(metrics), generated_at: new Date().toISOString() };
 }
+
+/**
+ * Sends a free-form analytical question to the ai-chat Edge Function.
+ * Returns null if Edge Function is unavailable so caller can provide a local data-grounded reply.
+ */
+export async function sendAiChatMessage(payload, useLive) {
+  if (!useLive || !supabase) return null;
+  try {
+    const { data, error } = await supabase.functions.invoke("ai-chat", {
+      method: "POST",
+      body: payload,
+    });
+    if (!error && data?.reply) {
+      return data;
+    }
+  } catch {
+    // Caller falls back to local analytics over already-loaded dataset.
+  }
+  return null;
+}

@@ -1172,3 +1172,130 @@ h1 {
   }
   .map-container { height: 340px; }
 }
+
+/* AI Data Analyst Chat */
+.chat-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.chat-prompts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chat-messages {
+  min-height: 360px;
+  max-height: 540px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-subtle);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.chat-msg {
+  max-width: 84%;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  font-size: 13px;
+  line-height: 1.55;
+  word-wrap: break-word;
+}
+
+.chat-msg.user {
+  align-self: flex-end;
+  background: var(--primary);
+  color: var(--primary-fg);
+  border-color: var(--primary);
+}
+
+.chat-msg.assistant {
+  align-self: flex-start;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.chat-msg-meta {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+
+.chat-msg.user .chat-msg-meta {
+  color: #d1d5db;
+}
+
+.chat-msg-body p {
+  margin: 0 0 6px;
+}
+
+.chat-msg-body p:last-child {
+  margin-bottom: 0;
+}
+
+.chat-msg-body ul {
+  margin: 4px 0 6px;
+  padding-left: 18px;
+}
+
+.chat-msg-body li {
+  margin-bottom: 3px;
+}
+
+.chat-msg-body code {
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 1px 4px;
+  font-size: 12px;
+}
+
+.chat-msg-body table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 8px 0;
+  font-size: 12px;
+}
+
+.chat-msg-body th,
+.chat-msg-body td {
+  border: 1px solid var(--border);
+  padding: 5px 8px;
+  text-align: left;
+}
+
+.chat-msg-body th {
+  background: var(--surface-subtle);
+  font-weight: 600;
+}
+
+.chat-composer {
+  display: flex;
+  gap: 10px;
+  align-items: flex-end;
+}
+
+.chat-input {
+  flex: 1;
+  min-height: 46px;
+  max-height: 140px;
+  resize: vertical;
+}
+
+@media (max-width: 720px) {
+  .chat-msg {
+    max-width: 96%;
+  }
+  .chat-composer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

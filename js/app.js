@@ -39,6 +39,7 @@ import {
   triggerFh2Sync,
   saveAiAnalysisReport,
   generateAiAnalysis,
+  sendAiChatMessage,
 } from "./services/dataService.js";
 import {
   aggregateWeeklyRows,
@@ -53,6 +54,7 @@ const VIEW_META = {
   inputs: { title: "Input Harian Tim", sub: "Input FDR harian, Confirmed Cases, checklist, alasan kekurangan, remarks, dan log misi pelengkap." },
   compliance: { title: "Kepatuhan Unit DJI Dock 3", sub: "Evaluasi Harian, Mingguan, dan Bulanan: Catatan Kegiatan, Alasan / Keterangan, dan Skor 0-100%." },
   maintenance: { title: "Maintenance, Status & HMS", sub: "Catatan Device Maintenance FH2, cycle baterai, jam terbang, hari aktif Dock/Drone, dan status aktif Dock/Drone/Relay." },
+  chat: { title: "Asisten Data AI", sub: "Tanya bebas mengenai seluruh data operasional, tren, perbandingan unit/region, dan analisis laporan DJI Dock 3." },
   reports: { title: "Report Studio", sub: "Paket Laporan Harian PDF, Laporan Mingguan/Bulanan, Email Region Head, Summary AI Keseluruhan, dan Lapsit WhatsApp." },
   admin: { title: "Master Dock, Sync & Audit", sub: "Sinkronisasi FlightHub 2 Public Cloud, referensi AirData MQTT, dan tata kelola metadata unit." },
 };
@@ -78,6 +80,8 @@ const state = {
   incidents: structuredClone(SAMPLE_INCIDENTS),
   auditLogs: [],
   syncRuns: [],
+  chatMessages: [],
+  chatBusy: false,
   aiReports: [],
   cachedAnalysis: null,
   cachedOverallSummaries: { daily: null, weekly: null, monthly: null },
@@ -1099,12 +1103,198 @@ function renderAdmin() {
   </table>`;
 }
 
+function formatChatMarkdown(rawText) {
+  const escaped = escapeHtml(String(rawText || ""));
+  const lines = escaped.split(/\r?\n/);
+  const out = [];
+  let inList = false;
+  let inTable = false;
+
+  const inlineFmt = (s) => s
+    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/`([^`]+)`/g, "<code>$1</code>");
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line) {
+      if (inList) { out.push("</ul>"); inList = false; }
+      if (inTable) { out.push("</tbody></table>"); inTable = false; }
+      continue;
+    }
+    if (line.startsWith("|") && line.endsWith("|")) {
+      if (inList) { out.push("</ul>"); inList = false; }
+      const cells = line.slice(1, -1).split("|").map((c) => c.trim());
+      if (cells.every((c) => /^[-:]+$/.test(c))) continue;
+      if (!inTable) {
+        out.push("<table><thead><tr>" + cells.map((c) => `<th>${inlineFmt(c)}</th>`).join("") + "</tr></thead><tbody>");
+        inTable = true;
+      } else {
+        out.push("<tr>" + cells.map((c) => `<td>${inlineFmt(c)}</td>`).join("") + "</tr>");
+      }
+      continue;
+    }
+    if (inTable) { out.push("</tbody></table>"); inTable = false; }
+
+    if (/^[-*]\s+/.test(line)) {
+      if (!inList) { out.push("<ul>"); inList = true; }
+      out.push(`<li>${inlineFmt(line.replace(/^[-*]\s+/, ""))}</li>`);
+      continue;
+    }
+    if (inList) { out.push("</ul>"); inList = false; }
+
+    if (/^#{1,3}\s+/.test(line)) {
+      out.push(`<p><strong>${inlineFmt(line.replace(/^#{1,3}\s+/, ""))}</strong></p>`);
+    } else {
+      out.push(`<p>${inlineFmt(line)}</p>`);
+    }
+  }
+  if (inList) out.push("</ul>");
+  if (inTable) out.push("</tbody></table>");
+  return out.join("");
+}
+
+function buildLocalChatReply(question, docks) {
+  const { end } = getPeriodRange();
+  const periodData = getDataInPeriod(DATA_START_DATE, end);
+  const dockIds = new Set(docks.map((d) => d.id));
+  const msns = periodData.missions.filter((m) => dockIds.has(m.dock_id) && m.status !== "Suspend");
+  const dets = periodData.detections.filter((x) => dockIds.has(x.dock_id));
+  const done = msns.filter((m) => m.status === "Selesai").length;
+  const rth = msns.filter((m) => m.status === "RTH").length;
+  const cancel = msns.filter((m) => m.status === "Cancel").length;
+  const issues = summarizeMissionIssues(periodData.missions.filter((m) => dockIds.has(m.dock_id)));
+  const finalCnt = done + rth + cancel;
+  const pct = finalCnt > 0 ? Math.round((done / finalCnt) * 100) : 0;
+  const q = String(question || "").toLowerCase();
+
+  const lines = [
+    `**Periode Data:** ${DATA_START_DATE} s.d. ${end} (${docks.length} unit DJI Dock 3)`,
+    `Total misi aktif: **${msns.length}** (${done} selesai, ${rth} RTH, ${cancel} batal; rasio selesai **${pct}%**; ${dets.length} deteksi AI).`,
+  ];
+
+  if (/region|wilayah|banding/.test(q)) {
+    const regMap = new Map();
+    for (const d of docks) {
+      const reg = d.region || "-";
+      if (!regMap.has(reg)) regMap.set(reg, { units: 0, total: 0, selesai: 0, rth: 0, batal: 0 });
+      const r = regMap.get(reg);
+      const uMsns = msns.filter((m) => m.dock_id === d.id);
+      r.units += 1;
+      r.total += uMsns.length;
+      r.selesai += uMsns.filter((m) => m.status === "Selesai").length;
+      r.rth += uMsns.filter((m) => m.status === "RTH").length;
+      r.batal += uMsns.filter((m) => m.status === "Cancel").length;
+    }
+    lines.push("\n**Perbandingan per Region:**");
+    for (const [reg, r] of regMap.entries()) {
+      lines.push(`- **${reg}** (${r.units} unit): ${r.total} misi, ${r.selesai} selesai, ${r.rth} RTH, ${r.batal} batal`);
+    }
+  } else if (/baterai|cycle|servis|maintenance|jam terbang/.test(q)) {
+    const sorted = [...docks].sort((a, b) => (b.current_battery_cycles || 0) - (a.current_battery_cycles || 0));
+    lines.push("\n**Kondisi Baterai & Jam Terbang (diurutkan cycle tertinggi):**");
+    for (const d of sorted.slice(0, 6)) {
+      lines.push(`- **${d.site_code || d.fh2_project_name}**: ${d.current_battery_cycles ?? "-"}/400 cycle, ${d.total_flight_hours ?? "-"}/500 jam terbang`);
+    }
+  } else if (/batal|rth|kendala|masalah|error|gagal/.test(q) && issues.length) {
+    lines.push("\n**Kendala Teratas:**");
+    for (const iss of issues.slice(0, 6)) {
+      lines.push(`- **${iss.count}x** ${iss.reason}${iss.routes?.length ? ` (rute: ${iss.routes.slice(0, 4).join(", ")})` : ""}`);
+    }
+  } else {
+    lines.push("\n**Ringkasan per Unit:**");
+    for (const d of docks.slice(0, 10)) {
+      const u = msns.filter((m) => m.dock_id === d.id);
+      lines.push(`- **${d.site_code || d.fh2_project_name}**: ${u.length} misi (${u.filter((m) => m.status === "Selesai").length} selesai, ${u.filter((m) => m.status === "RTH").length} RTH, ${u.filter((m) => m.status === "Cancel").length} batal)`);
+    }
+  }
+  lines.push("\n*(Ringkasan lokal dari data yang sudah dimuat di browser. Deploy Edge Function `ai-chat` untuk analisis bebas penuh dengan Gemini.)*");
+  return lines.join("\n");
+}
+
+function renderChat(docks) {
+  const badge = document.getElementById("chat-scope-badge");
+  const { end } = getPeriodRange();
+  if (badge) {
+    const scopeTxt = state.region !== "ALL" ? ` | ${state.region}` : "";
+    badge.textContent = `Rentang: ${DATA_START_DATE} s.d. ${end}${scopeTxt} (${docks.length} unit)`;
+  }
+  const box = document.getElementById("chat-messages");
+  if (!box) return;
+  if (!state.chatMessages.length) {
+    box.innerHTML = `<div class="chat-msg assistant">
+      <div class="chat-msg-meta">Asisten Analis Data</div>
+      <div class="chat-msg-body"><p>Halo, saya siap membantu menganalisis data operasional <strong>DJI Dock 3</strong> dari database sejak <strong>${DATA_START_DATE}</strong>. Silakan pilih contoh pertanyaan di atas atau ketik pertanyaan Anda sendiri.</p></div>
+    </div>`;
+    return;
+  }
+  box.innerHTML = state.chatMessages.map((msg) => {
+    const isUser = msg.role === "user";
+    const meta = isUser
+      ? `Anda | ${escapeHtml(formatWib(msg.at))}`
+      : `${msg.engine === "LLM_GEMINI" ? "Analisis AI (Gemini)" : msg.engine === "LLM_OPENAI" ? "Analisis AI (OpenAI)" : "Analisis Lokal"} | ${escapeHtml(formatWib(msg.at))}`;
+    return `<div class="chat-msg ${isUser ? "user" : "assistant"}">
+      <div class="chat-msg-meta">${meta}</div>
+      <div class="chat-msg-body">${isUser ? `<p>${escapeHtml(msg.content).replace(/\n/g, "<br/>")}</p>` : formatChatMarkdown(msg.content)}</div>
+    </div>`;
+  }).join("") + (state.chatBusy
+    ? `<div class="chat-msg assistant"><div class="chat-msg-meta">Menganalisis database...</div><div class="chat-msg-body"><p>Mohon tunggu sebentar, kami sedang membaca dan menghitung data terkait.</p></div></div>`
+    : "");
+  box.scrollTop = box.scrollHeight;
+}
+
+async function handleChatSend(rawQuestion) {
+  const question = String(rawQuestion || "").trim();
+  if (!question || state.chatBusy) return;
+  const inputEl = document.getElementById("chat-input");
+  const sendBtn = document.getElementById("btn-chat-send");
+  if (inputEl) inputEl.value = "";
+
+  const historyPayload = state.chatMessages.slice(-8).map((m) => ({ role: m.role, content: m.content }));
+  state.chatMessages.push({ role: "user", content: question, at: new Date().toISOString() });
+  state.chatBusy = true;
+  if (sendBtn) { sendBtn.disabled = true; sendBtn.textContent = "Menganalisis..."; }
+  renderChat(getFilteredDocks());
+
+  const { end } = getPeriodRange();
+  const docks = getFilteredDocks();
+  try {
+    const res = await sendAiChatMessage({
+      question,
+      history: historyPayload,
+      periodStart: DATA_START_DATE,
+      periodEnd: end,
+      region: state.region,
+      dockId: state.dockId,
+    }, state.liveMode);
+
+    if (res?.reply) {
+      state.chatMessages.push({
+        role: "assistant",
+        content: res.reply,
+        engine: res.engine || "LLM_GEMINI",
+        at: res.generated_at || new Date().toISOString(),
+      });
+    } else {
+      state.chatMessages.push({
+        role: "assistant",
+        content: buildLocalChatReply(question, docks),
+        engine: "LOCAL_ANALYTICS",
+        at: new Date().toISOString(),
+      });
+    }
+  } finally {
+    state.chatBusy = false;
+    if (sendBtn) { sendBtn.disabled = false; sendBtn.textContent = "Kirim"; }
+    renderChat(getFilteredDocks());
+  }
+}
+
 function renderAll() {
   const meta = VIEW_META[state.view];
   document.getElementById("page-title").textContent = meta.title;
   document.getElementById("page-sub").textContent = meta.sub;
 
-  ["overview", "inputs", "compliance", "maintenance", "reports", "admin"].forEach((v) => {
+  ["overview", "inputs", "compliance", "maintenance", "chat", "reports", "admin"].forEach((v) => {
     document.getElementById(`view-${v}`).classList.toggle("hidden", state.view !== v);
   });
   document.querySelectorAll(".nav-btn").forEach((btn) => {
@@ -1154,6 +1344,7 @@ function renderAll() {
   renderCompliance(docks, complianceMap);
   renderMaintenance(docks);
   fillDeviceHealthForm();
+  if (state.view === "chat") renderChat(docks);
   if (state.view === "reports") renderReports(docks, complianceMap, metrics, analysis);
   renderAdmin();
 }
@@ -1830,6 +2021,26 @@ function wireEvents() {
     } catch (err) {
       showFeedback("login-feedback", `Gagal masuk: ${err.message}`, true);
     }
+  });
+
+  // AI Data Analyst Chat handlers
+  document.getElementById("form-chat")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const inputEl = document.getElementById("chat-input");
+    await handleChatSend(inputEl?.value || "");
+  });
+  document.getElementById("chat-input")?.addEventListener("keydown", async (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      await handleChatSend(e.currentTarget.value);
+    }
+  });
+  document.getElementById("btn-chat-clear")?.addEventListener("click", () => {
+    state.chatMessages = [];
+    renderChat(getFilteredDocks());
+  });
+  document.querySelectorAll(".js-chat-prompt").forEach((btn) => {
+    btn.addEventListener("click", () => handleChatSend(btn.dataset.q || btn.textContent));
   });
 }
 
