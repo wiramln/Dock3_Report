@@ -434,7 +434,7 @@ Fokus isi:
 Keluarkan JSON murni dengan kunci:
 {"what_happened":"string (paragraf laporan kepada Atasan tentang pelaksanaan dan kendala utama)","key_findings_json":["string"],"action_items_json":["string (rencana tindak lanjut kami)"],"compliance_note":"string (kesimpulan singkat dimulai dengan Secara keseluruhan,...)"}`;
 
-  let models: string[] = ["gemini-2.5-flash", "gemini-2.0-flash"];
+  let models: string[] = ["gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-flash-latest"];
   try {
     const listRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
     if (listRes.ok) {
@@ -451,22 +451,23 @@ Keluarkan JSON murni dengan kunci:
       if (available.length > 0) {
         available.sort((a: string, b: string) => {
           const score = (n: string) => {
-            if (n === "gemini-2.5-flash") return 0;
-            if (n === "gemini-flash-latest") return 1;
-            if (n === "gemini-2.0-flash") return 2;
-            if (n === "gemini-2.5-flash-lite") return 3;
-            if (n === "gemini-2.0-flash-lite") return 4;
-            if (/^gemini-[0-9.]+-flash$/i.test(n)) return 5;
-            if (/flash/i.test(n) && !/lite|preview|exp/i.test(n)) return 6;
-            if (/flash/i.test(n) && !/exp/i.test(n)) return 7;
-            if (/pro/i.test(n) && !/preview|exp/i.test(n)) return 8;
-            return 9;
+            if (n === "gemini-3.5-flash-lite") return 0;
+            if (n === "gemini-2.5-flash") return 1;
+            if (n === "gemini-flash-latest") return 2;
+            if (n === "gemini-2.0-flash") return 3;
+            if (n === "gemini-2.5-flash-lite") return 4;
+            if (n === "gemini-2.0-flash-lite") return 5;
+            if (/^gemini-[0-9.]+-flash(-lite)?$/i.test(n)) return 6;
+            if (/flash/i.test(n) && !/preview|exp/i.test(n)) return 7;
+            if (/flash/i.test(n) && !/exp/i.test(n)) return 8;
+            if (/pro/i.test(n) && !/preview|exp/i.test(n)) return 9;
+            return 10;
           };
           const diff = score(a) - score(b);
           if (diff !== 0) return diff;
           return b.localeCompare(a);
         });
-        models = available.slice(0, 3);
+        models = Array.from(new Set(["gemini-3.5-flash-lite", ...available])).slice(0, 3);
       }
     }
   } catch {

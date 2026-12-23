@@ -443,7 +443,7 @@ ${JSON.stringify(snap)}`;
     { role: "user", parts: [{ text: question }] },
   ];
 
-  let models: string[] = ["gemini-2.5-flash", "gemini-flash-latest"];
+  let models: string[] = ["gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-flash-latest"];
   if (!cachedGeminiModels) {
     try {
       const listCtrl = new AbortController();
@@ -467,22 +467,23 @@ ${JSON.stringify(snap)}`;
         if (available.length > 0) {
           available.sort((a: string, b: string) => {
             const score = (n: string) => {
-              if (n === "gemini-2.5-flash") return 0;
-              if (n === "gemini-flash-latest") return 1;
-              if (n === "gemini-2.0-flash") return 2;
-              if (n === "gemini-2.5-flash-lite") return 3;
-              if (n === "gemini-2.0-flash-lite") return 4;
-              if (/^gemini-[0-9.]+-flash$/i.test(n)) return 5;
-              if (/flash/i.test(n) && !/lite|preview|exp/i.test(n)) return 6;
-              if (/flash/i.test(n) && !/exp/i.test(n)) return 7;
-              if (/pro/i.test(n) && !/preview|exp/i.test(n)) return 8;
-              return 9;
+              if (n === "gemini-3.5-flash-lite") return 0;
+              if (n === "gemini-2.5-flash") return 1;
+              if (n === "gemini-flash-latest") return 2;
+              if (n === "gemini-2.0-flash") return 3;
+              if (n === "gemini-2.5-flash-lite") return 4;
+              if (n === "gemini-2.0-flash-lite") return 5;
+              if (/^gemini-[0-9.]+-flash(-lite)?$/i.test(n)) return 6;
+              if (/flash/i.test(n) && !/preview|exp/i.test(n)) return 7;
+              if (/flash/i.test(n) && !/exp/i.test(n)) return 8;
+              if (/pro/i.test(n) && !/preview|exp/i.test(n)) return 9;
+              return 10;
             };
             const diff = score(a) - score(b);
             if (diff !== 0) return diff;
             return b.localeCompare(a);
           });
-          cachedGeminiModels = available.slice(0, 3);
+          cachedGeminiModels = Array.from(new Set(["gemini-3.5-flash-lite", ...available])).slice(0, 3);
         }
       }
     } catch {
